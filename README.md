@@ -50,7 +50,7 @@ updates over Bluetooth; no account, no ads, no data collected). Its source is in
 
 | Folder | Content |
 |---|---|
-| `firmware/` | new firmware for the 121GW (STM32L152ZD) in hand-written Thumb-2 assembly, loaded at 0x08006000 by the meter's existing bootloader or by the two-part bootloader (branch `bootloader`) |
+| `firmware/` | new firmware for the 121GW (STM32L152ZD) in Thumb-2 assembly, loaded at 0x08006000 by the meter's existing bootloader or by the two-part bootloader (branch `bootloader`) |
 | `emulator/` | emulator of the 121GW with a front-panel UI, used to run and test firmware without hardware |
 
 This branch (`main`) is the fast build with the new features below, and the emulator. The build that behaves like the
