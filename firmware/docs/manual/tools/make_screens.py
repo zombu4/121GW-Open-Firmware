@@ -1035,16 +1035,54 @@ def g_feat(r):
     need(goto_item(e, 41), 'HUnt page not reached')
     e.advance(1.0)
     r.add(e, 'feat_hunt', 'Capacitance anti-hunting on: the page HUnt', 'dial 5 CAP, HUnt preset (0x020 = 0x10), 100 nF, SETUP to the page HUnt (item 41)')
+    # current clamp 10 mV per A (CLP: EEPROM 0x020 bits 7..5 = 2): 0.2534 V DC shown as 25.34 A (FEATURES.md 2.41)
+    e = meter(patch={0x020: 0x40})
+    e.command({'dial': 2})
+    e.command({'input': dict(kind='V', value=0.2534)})
+    e.advance(4.0)
+    need(mode_name(e) == 'DCV', 'DCV not reached')
+    r.add(e, 'feat_clamp', 'Current clamp 10 mV/A: 0.2534 V DC shown as 25.34 A', 'dial 2 DCV, CLP 10 preset (0x020 = 0x40), 0.2534 V')
+    need(goto_item(e, 48), 'CLP page not reached')
+    r.add(e, 'feat_clp', 'The page CLP: 10 mV per A', 'as feat_clamp, SETUP to the page CLP (item 48)')
+    # continuity of your own: UPUSr (0x014 = 17), threshold 100 ohm (0x02D..0x02E big endian), hysteresis 5.0 ohm (0x02F = 50)
+    e = meter(patch={0x014: 17, 0x02D: 0, 0x02E: 100, 0x02F: 50})
+    e.command({'dial': 5})
+    e.advance(2.0)
+    need(to_mode(e, 'BEEP'), 'BEEP not reached')
+    e.command({'input': dict(kind='ohm', value=1000)})
+    e.advance(2.0)
+    for item, name, what in ((10, 'feat_upusr', 'Continuity threshold UPUSr (beep above your own threshold)'),
+                             (45, 'feat_th100', 'Your own continuity threshold: 100 ohm (page th)'),
+                             (46, 'feat_hy5', 'Your own continuity hysteresis: 5.0 ohm (page HY)')):
+        need(goto_item(e, item), 'page %d not reached' % item)
+        r.add(e, name, what, 'dial 5 BEEP, 0x014 = 17, 0x02D..0x02E = 100, 0x02F = 50, 1000 ohm; SETUP to page %d' % item)
+    # battery voltage after power-on (2 s after the version, FEATURES.md 2.40), then the battery type NiMH (0x023 = 1, page 47)
+    e = meter(patch={0x023: 1})
+    e.command({'battery': 5.2})                                       # four fresh NiMH cells (test_battery_type.py sets B+ the same way)
+    e.command({'reset': True})
+    if until(e, lambda e: '.' in text(e)[1] and '-' not in text(e)[1], 4.0):
+        e.advance(0.3)
+        r.add(e, 'feat_batv', 'After power-on: the battery voltage on the sub display', 'dial 2 (V); power cycle, display after %.2f s'
+              % (snap(e)['time_ms'] / 1000.0))
+    else:
+        r.miss('feat_batv', 'no battery voltage on the sub display within 4 s of the power-up')
+    e.advance(4.0)
+    need(T.to_meter_walk(e), 'meter walk not reached')
+    T.press(e, 'SETUP', gap=0.6)
+    need(T.rd(e, ADDR_ITEM) == 47, 'bAt page not reached')
+    r.add(e, 'feat_batnh', 'Battery type NiMH (page bAt)', 'dial 2 DCV, 0x023 = 1; SETUP to SEt, SETUP held, SETUP once')
     # display level 2, Bluetooth 20/s, 12-hour clock, backlight 30 s (one meter)
     e = meter(patch={0x013: 1, 0x015: 3, 0x020: 8, 0x017: 1})
     e.command({'dial': 2})
     e.command({'input': dict(kind='V', value=1.234)})
     e.advance(3.0)
-    for item, name, what in ((24, 'feat_dsp2', 'Display level 2'), (21, 'feat_bt20', 'Bluetooth 20 readings per second'),
-                             (25, 'feat_cl12', '12-hour clock display'), (20, 'feat_bl30', 'Backlight off after 30 s'),
-                             (7, 'feat_time12', 'Time page in 12-hour form')):
+    need(goto_item(e, 24), 'page 24 not reached')                     # dSP: a measurement page
+    r.add(e, 'feat_dsp2', 'Display level 2', 'dial 2 DCV; preset 0x013 = 1, 0x015 = 3, 0x020 = 8, 0x017 = 1; SETUP to page 24')
+    need(T.to_meter_walk(e), 'meter walk not reached')                # the others are meter pages (SEt, SETUP held, IMP-52)
+    for item, name, what in ((7, 'feat_time12', 'Time page in 12-hour form'), (20, 'feat_bl30', 'Backlight off after 30 s'),
+                             (21, 'feat_bt20', 'Bluetooth 20 readings per second'), (25, 'feat_cl12', '12-hour clock display')):
         need(goto_item(e, item), 'page %d not reached' % item)
-        r.add(e, name, what, 'dial 2 DCV; preset 0x013 = 1, 0x015 = 3, 0x020 = 8, 0x017 = 1; SETUP to page %d' % item)
+        r.add(e, name, what, 'dial 2 DCV; preset 0x013 = 1, 0x015 = 3, 0x020 = 8, 0x017 = 1; meter walk, SETUP to page %d' % item)
 
 
 def run_group(group, out):
