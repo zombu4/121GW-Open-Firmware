@@ -31,14 +31,15 @@ get. Click a page number to jump there.</p>
 <tr><td>Six thermocouple types</td><td>K, J, T, N, R and S</td><td><a class="pg" href="#f-tc"></a></td></tr>
 <tr><td>PT100 / PT1000</td><td>Read a platinum sensor directly as a temperature</td><td><a class="pg" href="#f-pt"></a></td></tr>
 <tr><td>4–20 mA loop</td><td>See a loop current as 0–100 %</td><td><a class="pg" href="#f-loop"></a></td></tr>
-<tr><td>Better continuity</td><td>Beep below or above 1–300 Ω, adjustable beep hold</td><td><a class="pg" href="#f-beep"></a></td></tr>
+<tr><td>Better continuity</td><td>Beep below or above 1–500 Ω, your own hysteresis, adjustable beep hold</td><td><a class="pg" href="#f-beep"></a></td></tr>
+<tr><td>Current clamp</td><td>Read a clamp on the volts input directly in amperes</td><td><a class="pg" href="#f-clamp"></a></td></tr>
 <tr><td>Faster digits</td><td>Choose calm or quick-reacting digits</td><td><a class="pg" href="#f-dsp"></a></td></tr>
 <tr><td>Steady capacitance range</td><td>Stops the range hunting with some 100 nF capacitors</td><td><a class="pg" href="#f-hunt"></a></td></tr>
 <tr><td>Backlight timer</td><td>The light switches off by itself to save the batteries</td><td><a class="pg" href="#f-bl"></a></td></tr>
 <tr><td>Faster Bluetooth</td><td>Up to 20 readings per second to your phone or computer</td><td><a class="pg" href="#f-bt"></a></td></tr>
 <tr><td>12-hour clock</td><td>Time shown as 1–12</td><td><a class="pg" href="#f-cl"></a></td></tr>
 <tr><td>Smart logging</td><td>Log only on a change or a pass/fail change</td><td><a class="pg" href="#f-trig"></a></td></tr>
-<tr><td>Battery check</td><td>Correct battery voltage reading, adjustable</td><td><a class="pg" href="#f-bat"></a></td></tr>
+<tr><td>Battery check</td><td>Battery voltage at power-on, adjustable reading, NiMH cells, low-battery beep</td><td><a class="pg" href="#f-bat"></a></td></tr>
 <tr><td>Quiet mode that is really quiet</td><td>Buzzer off silences key and info beeps</td><td><a class="pg" href="#f-quiet"></a></td></tr>
 <tr><td>Faster measuring</td><td>Quicker display updates</td><td><a class="pg" href="#f-fast"></a></td></tr>
 <tr><td>Big SD cards</td><td>exFAT cards, long file names, format on the meter</td><td><a class="pg" href="#f-card"></a></td></tr>
@@ -123,12 +124,15 @@ BT (Bluetooth), 1kHz, Apo (auto power-off), the battery and the lightning symbol
 <div class="feat">
 <div class="txt">
 <h3>Batteries</h3>
-<p>Four AA alkaline batteries (1.5 V). When the battery symbol shows, replace them. Lithium AA cells start with a higher
+<p>Four AA alkaline batteries (1.5 V), or rechargeable NiMH cells (set the battery type <a class="pg" href="#f-bat"></a>).
+When the battery symbol shows, replace them. Lithium AA cells start with a higher
 voltage; EEVblog advises using them a little first. Take the batteries out if you store the meter for more than 50 days. A small CR1220 cell inside keeps the clock
 running.</p>
 <h3>Switch on</h3>
-<p>Turn the dial to a function. The small display shows the firmware version (<span class="lcd">{{FW_VERSION}}</span>) for a
-moment, then the meter measures.</p>
+<p>Turn the dial to a function. The small display shows the firmware version (<span class="lcd">{{FW_VERSION}}</span>) for
+2 seconds, then the battery voltage (for example <span class="lcd">4.95</span> with the V sign) for 2 seconds, while
+the meter already measures. A key, a dial turn or a SETUP page ends it at once. In the power functions (VA) the
+battery voltage is not shown. With low batteries the meter gives a double beep at power-on.</p>
 <p>After 30 minutes without a key press the meter switches itself off (1, 15 or 60 minutes, or never: SETUP page
 <span class="lcd">APO.30</span>). It beeps five times before; press any key to keep it on, or to switch it on again.
 It never switches off while logging or during MIN/MAX.</p>
@@ -157,7 +161,7 @@ It never switches off while logging or during MIN/MAX.</p>
 <h3>Voltage</h3>
 <p><b>V</b>: up to 600 V, DC, AC or AC+DC. In AC the small display shows the frequency and, one page further, the level
 in dBm. <b>mV</b>: small voltages up to 500 mV. <b>Low Z</b>: makes "ghost" voltages from nearby wires disappear; it
-chooses AC or DC itself (dashes while it decides). Not for voltages below about 12 V.</p>
+chooses AC or DC itself (dashes while it decides). It shows 0 below 10 V until a voltage is found, then below 3 V.</p>
 <h3>Temperature</h3>
 <p>Dial to <b>mV / Temp</b>, press <kbd>MODE</kbd> twice, connect the thermocouple. K type is the default; other types
 <a class="pg" href="#f-tc"></a>. °C or °F: first settings page.</p>
@@ -338,11 +342,42 @@ current.</p>
 <p><b>Threshold</b>: <span class="lcd">DN</span> = beep below the value (finding connections),
 <span class="lcd">UP</span> = beep above the value (finding broken wires). Values 1, 5, 10, 30, 50, 100, 200 and 300 Ω.
 Default <span class="lcd">DN 30</span>.</p>
+<p><b>Your own threshold</b>: after <span class="lcd">DN300</span> comes <span class="lcd">DNUSr</span> (beep at or below
+your threshold, a short) and after <span class="lcd">UP300</span> comes <span class="lcd">UPUSr</span> (beep at or above
+it, an open: the one for intermittent connections, it sounds when the connection breaks). With either one two more
+pages follow <span class="lcd">bH</span>: <span class="lcd">th</span>, the threshold, 1 to 500 Ω in 1 Ω steps (30 Ω
+until you set it), and <span class="lcd">HY</span>, the hysteresis, 0.1 to 25.0 Ω in 0.1 Ω steps (5.0 Ω until you set
+it). Once the beep is on it stays on until the reading is that far past the threshold, so a reading near the
+threshold does not chatter. Holding <kbd>REL</kbd> or <kbd>PEAK</kbd> steps faster.</p>
 <p><b>Beep hold</b> (<span class="lcd">bH</span>): how long the beep lasts after a very short contact, so you hear even a
 quick touch: 100, 50 or 25 ms, or <span class="lcd">bHOFF</span> (shortest, about 15 ms).</p>
 </div><div class="pics">
 <figure><img src="../img/feat_up300.png" alt=""><figcaption>Beep above 300 Ω.</figcaption></figure>
 <figure><img src="../img/feat_bh25.png" alt=""><figcaption>Beep hold 25 ms.</figcaption></figure>
+<figure><img src="../img/feat_upusr.png" alt=""><figcaption>Beep above your own threshold.</figcaption></figure>
+<figure><img src="../img/feat_th100.png" alt=""><figcaption>Your threshold: 100 Ω.</figcaption></figure>
+</div></div>
+
+<div class="feat" id="f-clamp"><div class="txt">
+<h3>Current clamp</h3>
+<p class="where"><b>Where:</b> DC V, AC V, DC mV and AC mV · settings page <span class="lcd">CLP</span> (after <span class="lcd">dSP</span>)</p>
+<p>For a current clamp with a voltage output (a Hall clamp, or a shunt with an amplifier) on the V Ω input. Set what
+your clamp gives per ampere, and the meter shows amperes instead of volts.</p>
+<ol class="steps">
+<li>Settings page <span class="lcd">CLP</span> (the name on the main display, the setting on the small display): hold
+SETUP, choose with <kbd>REL</kbd> / <kbd>PEAK</kbd>: <span class="lcd">oFF</span> (the default), <span class="lcd">1</span>,
+<span class="lcd">10</span>, <span class="lcd">100</span> or <span class="lcd">1000</span> mV per ampere. Hold SETUP to save.</li>
+<li>Measure. The main display shows the same digits with the decimal point moved and <b>A</b> instead of V, or
+<b>mA</b> for small currents. Example: 0.2534 V at 10 mV/A shows 25.34 A.</li>
+</ol>
+<p>A current that does not fit the five digits shows <span class="lcd">OFL</span>; choose a higher voltage range or a
+smaller clamp setting. The measurement, MIN/MAX, statistics, the limit test, the bar graph and the small display stay
+in volts; REL and HOLD show amperes. The SD card log writes the main reading in A or mA. The Bluetooth data still
+carries the volts with the setting next to them, so the 121GW Companion (1.3.7 or newer) shows amperes and older apps
+show volts. The setting stays after switching off and works in these four functions only.</p>
+</div><div class="pics">
+<figure><img src="../img/feat_clamp.png" alt=""><figcaption>10 mV/A: 25.34 A.</figcaption></figure>
+<figure><img src="../img/feat_clp.png" alt=""><figcaption>The page CLP.</figcaption></figure>
 </div></div>
 
 <div class="feat" id="f-dsp"><div class="txt">
@@ -391,9 +426,11 @@ Idea: GitHub user Cecilius.</p>
 <p class="where"><b>Where:</b> settings page <span class="lcd">bt</span></p>
 <p>How many readings per second go out: 2 (as the original), 4, 10 or 20. Use 10 or 20 for live graphs, 2 to save
 battery.</p>
-<p>Older meters have a slower Bluetooth module (BLE112) that carries about 8 readings per second. With these the 121GW
-Companion picks the rate itself while it is connected: lower when readings arrive damaged, higher when the link is
-clean, never above this setting. The setting itself does not change.</p>
+<p>Older meters have a slower Bluetooth module (BLE112) that carries much less and sometimes damages a byte. With
+these the 121GW Companion (1.3.0 or newer) switches the meter to a second kind of link by itself: the meter sends
+everything in small blocks with repair bytes, each reading as a difference to the one before, so a damaged byte is
+repaired, a lost block costs only its own readings (never a wrong value) and the meter's full reading rate fits
+through the old module. Other apps and meters with the newer module are not affected.</p>
 </div><div class="pics"><figure><img src="../img/feat_bt20.png" alt=""><figcaption>20 per second.</figcaption></figure></div></div>
 
 <div class="feat" id="f-cl"><div class="txt">
@@ -421,12 +458,21 @@ moves.</li>
 </div></div>
 
 <div class="feat" id="f-bat"><div class="txt">
-<h3>Battery check and trim</h3>
-<p class="where"><b>Where:</b> settings page <span class="lcd">BAT</span></p>
-<p>The low-battery symbol comes at 4.1 V. Some meters read the battery a few percent high or low. To correct it, hold
-<kbd>SETUP</kbd> on this page: <span class="lcd">bA</span> and the voltage blink, REL / PEAK change it in small steps (up
+<h3>Battery check, trim and battery type</h3>
+<p class="where"><b>Where:</b> meter pages <span class="lcd">BAT</span> and <span class="lcd">bAt</span> (right after it)</p>
+<p>After switching on, the small display shows the battery voltage for 2 seconds <a class="pg" href="#start"></a>.
+Some meters read the battery a few percent high or low. To correct it, hold <kbd>SETUP</kbd> on the page
+<span class="lcd">BAT</span>: <span class="lcd">bA</span> and the voltage blink, REL / PEAK change it in small steps (up
 to ±10 %), hold SETUP to save.</p>
-</div><div class="pics"><figure><img src="../img/setup_01_BAT6_0_edit.png" alt=""><figcaption>Adjusting the battery reading.</figcaption></figure></div></div>
+<p><b>Battery type</b>: the next page shows <span class="lcd">bAtAL</span> (alkaline, the default) or
+<span class="lcd">bAtnH</span> (rechargeable NiMH). Hold SETUP, REL or PEAK to switch, hold SETUP to save. The
+low-battery symbol, the logging stop (<span class="lcd">LoBAt</span>) and the low-battery flag sent over Bluetooth come
+at 4.1 V with alkaline cells and at 4.7 V with NiMH, before the weakest of the four cells is run empty. Settings can be
+saved down to 4.1 V with either type.</p>
+<p>With low batteries the meter gives a double beep when it is switched on (silent with the buzzer off).</p>
+</div><div class="pics"><figure><img src="../img/setup_01_BAT6_0_edit.png" alt=""><figcaption>Adjusting the battery reading.</figcaption></figure>
+<figure><img src="../img/feat_batv.png" alt=""><figcaption>Battery voltage after switching on.</figcaption></figure>
+<figure><img src="../img/feat_batnh.png" alt=""><figcaption>Battery type NiMH.</figcaption></figure></div></div>
 
 <h3 id="f-quiet">Quiet mode that is really quiet</h3>
 <p>The buzzer page has three settings. <span class="lcd">b-On</span>: every beep. <span class="lcd">b-OFF</span>: the key
@@ -435,8 +481,9 @@ it measures: the diode beeps, the auto-hold capture, the limit test, the auto po
 continuity beep and the safety warnings (wrong socket, high voltage) sound.</p>
 
 <h3 id="f-fast">Faster measuring</h3>
-<p>The display updates more often than with the original firmware. In tests: currents, continuity and diode every
-0.1 s, DC volts twice as often as before, and the first reading about half a second after switching on.</p>
+<p>The display updates more often than with the original firmware: continuity every 0.10 s, ohms every
+0.11 to 0.15 s (the two highest ranges as before), currents and diode every 0.16 s, DC volts twice as often as before,
+millivolts (lowest range) and temperature every 0.6 s, and the first reading about half a second after switching on.</p>
 
 <div class="feat" id="f-card"><div class="txt">
 <h3>Big SD cards and formatting</h3>
@@ -462,8 +509,10 @@ bootloader (<a class="pg" href="#two-part"></a>) you can also <b>format the card
 <p>With Bluetooth on and the page <span class="lcd">Ld-bt</span> shown, the Companion app can send new firmware to the
 meter, list, download and delete the files on the SD card, and read and change most settings. Readings pause while the
 app uses the card. During a firmware transfer the meter shows the progress in percent (<span class="lcd">Ld 42</span>)
-and <span class="lcd">Ld oK</span> when done. Logging must be off. Speed: about 1 KB per second, so a firmware file
-takes about 2½ minutes.</p>
+and <span class="lcd">Ld oK</span> when done. Logging must be off. With the 121GW Companion 1.3.0 or newer, card files
+and firmware travel packed (log files to about a seventh of their size, a firmware image to about two thirds); the
+meter checks the unpacked bytes exactly as before, and a damaged packed transfer stops with
+<span class="lcd">LdE10</span> and is sent again.</p>
 </div><div class="pics">
 <figure><img src="../img/ld_bt.png" alt=""><figcaption>Ready for the app.</figcaption></figure>
 <figure><img src="../img/ld_ok.png" alt=""><figcaption>Transfer done.</figcaption></figure>
@@ -476,7 +525,7 @@ takes about 2½ minutes.</p>
 Bluetooth serial line: bytes received, bytes lost, noise, framing errors, rejected commands and answers it could not
 send. The numbers show whether the damage happens in the meter, on the radio or in the computer.</p>
 <ol class="steps">
-<li>In the Companion, open the SETTINGS view (key <kbd>6</kbd>) and switch <b>Extended diagnosis</b> on. It is <b>off by default</b>.</li>
+<li>In the Companion, open the SETTINGS view (key <kbd>7</kbd>) and switch <b>Extended diagnosis</b> on. It is <b>off by default</b>.</li>
 <li>Use the meter as usual; the Companion tells the meter to count when it connects.</li>
 <li>On the METER view click <b>Save report</b>: the counts are in the report file.</li>
 </ol>
@@ -525,7 +574,9 @@ menu is locked while logging and while you look at stored readings.</p>
 <tr><td><span class="lcd">rEL-d</span></td><td>REL as difference or percent</td><td>all</td><td><a class="pg" href="#f-relpct"></a></td></tr>
 <tr><td><span class="lcd">tc-K</span></td><td>Thermocouple type</td><td>temperature</td><td><a class="pg" href="#f-tc"></a></td></tr>
 <tr><td><span class="lcd">dSP 1</span></td><td>Display level</td><td>all</td><td><a class="pg" href="#f-dsp"></a></td></tr>
+<tr><td><span class="lcd">CLP</span></td><td>Current clamp: off, 1, 10, 100, 1000 mV per A</td><td>DC / AC V and mV</td><td><a class="pg" href="#f-clamp"></a></td></tr>
 <tr><td><span class="lcd">bH100</span></td><td>Continuity beep hold</td><td>continuity</td><td><a class="pg" href="#f-beep"></a></td></tr>
+<tr><td><span class="lcd">th 30</span>, <span class="lcd">HY 5.0</span></td><td>Your own continuity threshold and hysteresis</td><td>continuity with DNUSr / UPUSr</td><td><a class="pg" href="#f-beep"></a></td></tr>
 <tr><td><span class="lcd">LPOFF</span></td><td>4–20 mA loop view</td><td>DC mA</td><td><a class="pg" href="#f-loop"></a></td></tr>
 <tr><td><span class="lcd">PtOFF</span></td><td>PT100 / PT1000 view</td><td>resistance</td><td><a class="pg" href="#f-pt"></a></td></tr>
 <tr><td><span class="lcd">HUnt</span></td><td>Capacitance anti-hunting (on / oFF on the main display)</td><td>capacitance</td><td><a class="pg" href="#f-hunt"></a></td></tr>
@@ -538,6 +589,7 @@ menu is locked while logging and while you look at stored readings.</p>
 <tr><td><span class="lcd">SEt</span></td><td>Hold <kbd>SETUP</kbd> here for the meter pages</td><td>all</td><td></td></tr>
 <tr><th colspan="4">Meter pages (hold SETUP on SEt)</th></tr>
 <tr><td><span class="lcd">BAT5.0</span></td><td>Battery voltage, trim</td><td>all</td><td><a class="pg" href="#f-bat"></a></td></tr>
+<tr><td><span class="lcd">bAtAL</span></td><td>Battery type: alkaline or NiMH (bAtnH)</td><td>all</td><td><a class="pg" href="#f-bat"></a></td></tr>
 <tr><td><span class="lcd">APO.30</span></td><td>Auto power-off: off, 1, 15, 30, 60 min</td><td>all</td><td></td></tr>
 <tr><td><span class="lcd">b-On</span></td><td>Buzzer on / off / quiet keys (qUiEt)</td><td>all</td><td><a class="pg" href="#f-quiet"></a></td></tr>
 <tr><td><span class="lcd">Lcd-4</span></td><td>Display contrast</td><td>all</td><td></td></tr>
@@ -577,7 +629,9 @@ batteries logging won't start or stops (<span class="lcd">LoBAt</span>).</p>
 <h3>The files</h3>
 <p>Each recording is a file named after the date, for example <b>26110500.csv</b> (2026-11-05, recording 00). Open it in
 any spreadsheet: date, time, function, value and unit on each
-line, and at the end the maximum and minimum with the time they happened. A file holds up to 600 000 lines; then
+line, and at the end the maximum and minimum with the time they happened. In the power functions (VA) a line holds
+the power shown on the display, with the same unit (mVA or VA), and the voltage and current next to it. With a current
+clamp setting <a class="pg" href="#f-clamp"></a> the main reading is written in A or mA. A file holds up to 600 000 lines; then
 logging stops by itself (<span class="lcd">SdEnd</span>).</p>
 <h3>Look at the last readings</h3>
 <p>Press <kbd>MEM</kbd>: the last logged readings (up to 60). <kbd>REL</kbd> = next, <kbd>PEAK</kbd> = previous, <kbd>MEM</kbd> =
@@ -607,17 +661,21 @@ and save the trend as a CSV file;</li>
 <li>list, download and delete the card files, copy new log files to a folder, and format the card (<b>CARD</b>
 view). With firmware F-1.17 or newer the button <b>Leave Ld-bt</b> takes the meter off page <span class="lcd">Ld-bt</span>
 (the next SETUP page, as with a SETUP press), so the readings come back without touching the meter;</li>
-<li>show the meter's versions, set its clock from a time server, update the firmware and the bootloader, and change
-the meter's settings (<b>METER</b> view), with the meter on page <span class="lcd">Ld-bt</span>. Not the logging
-interval, the serial number or the calibration. The capacitance page <span class="lcd">HUnt</span> (firmware F-1.16
-or newer) and the diode page <span class="lcd">CHIrP</span> (F-1.21 or newer) are among them;</li>
-<li>keep the program's own settings (<b>SETTINGS</b> view, key <kbd>6</kbd>): the folders for recordings and for the card
+<li>show the meter's versions, set its clock from a time server and update the firmware and the bootloader
+(<b>METER</b> view);</li>
+<li>show and change the meter's settings with their full names (<b>METER SETTINGS</b> view, key <kbd>6</kbd>), read by
+themselves when the meter shows page <span class="lcd">Ld-bt</span>. Not the logging interval, the serial number or
+the calibration. Settings of newer firmware are listed only when the meter has it, for example the capacitance page
+<span class="lcd">HUnt</span> (F-1.16 or newer), the diode page <span class="lcd">CHIrP</span> (F-1.21), your own
+continuity threshold and hysteresis (F-1.33), the battery type (F-1.34) and the current clamp (F-1.35);</li>
+<li>keep the program's own settings (<b>SETTINGS</b> view, key <kbd>7</kbd>): the folders for recordings and for the card
 copy, the CSV format (decimal point with comma-separated values, or decimal comma with semicolons), the time server and
 whether the meter's clock is set after each connection, how often to look for new firmware (at each connection,
 daily or never), diagnostic logging, the extended diagnosis <a class="pg" href="#f-xdiag"></a>, and a reset of all
 these settings.</li>
 </ul>
-<p>The keys <kbd>1</kbd> to <kbd>6</kbd> on the computer switch between the six views.</p>
+<p>The keys <kbd>1</kbd> to <kbd>7</kbd> on the computer switch between the seven views.</p>
+<p>The 121GW Companion is also an app for iPhone and iPad, free on the App Store.</p>
 <p>After a transfer (an update or a card file) the Companion shows one line about it: how many packets in how many
 seconds, how many were sent again, missing answers, damaged packets, and the slowest answer. It stays on the METER view as
 "last transfer". If something does not work, click <b>Save report</b> on the METER view: it writes one text file with
@@ -664,6 +722,7 @@ backup right after.</p>
 <tr><td><kbd>RANGE</kbd> + <kbd>MIN/MAX</kbd></td><td>All segments on (display test)</td></tr>
 <tr><td><kbd>MODE</kbd> + <kbd>REL</kbd></td><td>Calibration mode, for calibration labs only: switch off again.
 Calibrating without the equipment can ruin the calibration.</td></tr>
+<tr><td><kbd>MODE</kbd> + <kbd>SETUP</kbd></td><td>Date-code editing, for service only: switch off again.</td></tr>
 </tbody>
 </table>
 <p>Hold both keys before you turn the dial and keep them held for half a second (it beeps). A single key pressed
@@ -710,6 +769,7 @@ work, and you can format the card on the meter. It never touches your calibratio
 <tr><td><span class="lcd">OFL</span></td><td>Input too big for the range or the sensor</td><td>Higher range or smaller input</td></tr>
 <tr><td><span class="lcd">LEAd</span> + beeping</td><td>A lead is in a current socket, the dial is on something else</td><td>Move the lead to V Ω, or turn the dial to current</td></tr>
 <tr><td><span class="lcd">-----</span></td><td>No value yet</td><td>Wait or measure</td></tr>
+<tr><td><span class="lcd">OPEN</span> (small display)</td><td>The meter's inside temperature reading has a fault</td><td>–</td></tr>
 <tr><td><span class="lcd">-oFF-</span></td><td>Auto power-off</td><td>Press any key or turn the dial</td></tr>
 <tr><td><span class="lcd">LoBAt</span></td><td>Batteries too low for logging</td><td>New batteries</td></tr>
 <tr><td><span class="lcd">SdEnd</span></td><td>The log file is full</td><td>Start a new recording</td></tr>
@@ -720,6 +780,8 @@ work, and you can format the card on the meter. It never touches your calibratio
 <tr><td><span class="lcd">Ld 42</span>, <span class="lcd">Ld oK</span></td><td>Bluetooth transfer running / done</td><td>–</td></tr>
 <tr><td><span class="lcd">LdE 7</span></td><td>Bootloader can't be installed on this meter</td><td>Nothing was changed</td></tr>
 <tr><td><span class="lcd">LdE 8</span></td><td>Batteries too low for the bootloader install</td><td>Fresh batteries</td></tr>
+<tr><td><span class="lcd">LdE 9</span></td><td>Bootloader install: the file or a flash step failed</td><td>Send again</td></tr>
+<tr><td><span class="lcd">LdE10</span></td><td>A packed transfer arrived damaged</td><td>Send again</td></tr>
 <tr><td><span class="lcd">LdE</span> other numbers</td><td>Transfer failed</td><td>Send again</td></tr>
 <tr><td><span class="lcd">Fr oK</span>, <span class="lcd">FrE n</span>, <span class="lcd">FrE L</span></td><td>Format done / failed / not now (logging or calibration mode)</td><td>Other card / stop logging</td></tr>
 <tr><td><span class="lcd">-IAP-</span></td><td>Update mode (two-part bootloader)</td><td>Send the firmware, or use a card</td></tr>
@@ -741,7 +803,7 @@ work, and you can format the card on the meter. It never touches your calibratio
 <tr><td>The range keeps jumping</td><td>Press RANGE to fix the range.</td></tr>
 <tr><td>Faint display or ghost segments</td><td>Change the contrast (page <span class="lcd">Lcd</span>).</td></tr>
 <tr><td>The light goes off by itself</td><td>Page <span class="lcd">bL</span>: <span class="lcd">bLOFF</span>.</td></tr>
-<tr><td>The meter switches itself off</td><td>Page <span class="lcd">APOoF</span>.</td></tr>
+<tr><td>The meter switches itself off</td><td>Page <span class="lcd">APO.oF</span>.</td></tr>
 <tr><td>Card update does nothing (EEVblog's bootloader)</td><td>Card must be FAT32, file EEVBlog.bin in the top folder.</td></tr>
 <tr><td><span class="lcd">-IAP-</span> stays after an interrupted update</td><td>Send the firmware again with the app or use a card.</td></tr>
 <tr><td>Display blank after a bootloader update</td><td>Take the batteries out and put them back.</td></tr>
@@ -761,7 +823,7 @@ work, and you can format the card on the meter. It never touches your calibratio
 <tr><td>DC and AC millivolts</td><td>50 mV, 500 mV</td></tr>
 <tr><td>Low Z</td><td>600 V</td></tr>
 <tr><td>Resistance</td><td>50 Ω, 500 Ω, 5 kΩ, 50 kΩ, 500 kΩ, 5 MΩ, 50 MΩ</td></tr>
-<tr><td>Continuity</td><td>beep threshold 1–300 Ω</td></tr>
+<tr><td>Continuity</td><td>beep threshold 1–500 Ω</td></tr>
 <tr><td>Diode</td><td>3 V or 15 V test voltage</td></tr>
 <tr><td>Capacitance</td><td>10 nF to 10 000 µF</td></tr>
 </tbody>

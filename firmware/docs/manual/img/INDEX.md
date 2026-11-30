@@ -1,6 +1,6 @@
 # Display pictures for the user manual
 
-Made by `tools/make_screens.py` from the emulator running the production firmware (`firmware/build/EEVBlog.bin`; F-1.06, special_version.png F-1.26) with the synthetic EEPROM; every picture shows the display words the firmware wrote, drawn with the emulator page's glass layers.  Pictures that show the whole front panel (695 x 1338 px) include the dial position and the plugged jacks; the others are cut off below the keys (695 x 665 px).  "main" and "sub" are the decoded text of the main and sub display (the font draws S like 5, b like B, I like 1).  Keys: "long" = held 1 s.  In the edit state of a SETUP page (SETUP held 1 s) the value blinks; an edit picture is made only where the lit phase differs from the normal page, otherwise the normal page picture shows it.  The emulator runs without measurement noise, so every run gives the same readings.
+Made by `tools/make_screens.py` from the emulator running the production firmware (`firmware/build/EEVBlog.bin`; F-1.06; special_version.png and the pictures of the clamp, the own continuity threshold and the battery F-1.37) with the synthetic EEPROM; every picture shows the display words the firmware wrote, drawn with the emulator page's glass layers.  Pictures that show the whole front panel (695 x 1338 px) include the dial position and the plugged jacks; the others are cut off below the keys (695 x 665 px).  "main" and "sub" are the decoded text of the main and sub display (the font draws S like 5, b like B, I like 1).  Keys: "long" = held 1 s.  In the edit state of a SETUP page (SETUP held 1 s) the value blinks; an edit picture is made only where the lit phase differs from the normal page, otherwise the normal page picture shows it.  The emulator runs without measurement noise, so every run gives the same readings.
 
 The repository keeps only the pictures the manual uses (src/manual.html), reduced for print to 560 px (display) or
 420 px (whole panel) wide with 96 colours; the other pictures listed below are made again by running make_screens.py.
@@ -143,7 +143,7 @@ Not made:
 
 | File | What it shows | How it was made |
 |---|---|---|
-| special_version.png | Power-on: the firmware version on the sub display (the main display is still blank) - main display "", sub display "F-1.26", bar graph 1 segments | dial 2 (V); power cycle, display after 0.10 s |
+| special_version.png | Power-on: the firmware version on the sub display (the main display is still blank) - main display "", sub display "F-1.37" | dial 2 (V); power cycle |
 | special_lamptest.png | Lamp test of the power-on window: every segment on | power cycle with RANGE + MIN/MAX held, display after 1 s |
 | msg_oFF.png | Power-off screen "-oFF-" (auto power-off, shown for the last beep) - main display "-oFF-", sub display "" | dial 2 (V); auto power-off countdown (RAM 0x20000230) set to 2 s and run out |
 | msg_SdCAL.png | cal.bin menu "SdCAL" (MEM + PEAK held at power-on) - main display "5D.CAL", sub display "" | power cycle with MEM + PEAK held, released after 1 s |
@@ -214,6 +214,12 @@ Not made:
 | feat_pt100.png | PT100 view: 138.51 ohm shown as a temperature - main display "100.0", sub display "25.0c", lit: SegTempC apo auto, bar graph 7 segments | dial 5 OHM, Pt100 preset (0x029 = 1), 138.51 ohm |
 | feat_up300.png | Continuity threshold UP300 (beep above 300 ohm) - main display "0F.L", sub display "UP300", lit: Beep SegR SubR apo, bar graph 26 segments | dial 5 BEEP, 0x014 = 3, SETUP to page 10 |
 | feat_bh25.png | Continuity beep hold 25 ms - main display "0F.L", sub display "BH 25", lit: Beep SegR apo, bar graph 26 segments | dial 5 BEEP, 0x021 = 2, SETUP to the bH page |
+| feat_upusr.png | Continuity threshold UPUSr (beep above your own threshold) - main display "0F.L", sub display "UPU5r", lit: Beep SegR SubR apo, bar graph 26 segments | dial 5 BEEP, 0x014 = 17, 0x02D..0x02E = 100, 0x02F = 50, 1000 ohm; SETUP to page 10 |
+| feat_th100.png | Your own continuity threshold: 100 ohm (page th) - main display "0F.L", sub display "Th100", lit: Beep SegR apo, bar graph 26 segments | as feat_upusr, SETUP to page 45 |
+| feat_clamp.png | Current clamp 10 mV/A: 0.2534 V DC shown as 25.34 A - main display "25.34", sub display "25.0c", lit: DC SegA apo auto, bar graph 2 segments | dial 2 DCV, CLP 10 preset (0x020 = 0x40), 0.2534 V |
+| feat_clp.png | The page CLP: 10 mV per A - main display "CLP", sub display "10", lit: DC SegV apo auto, bar graph 2 segments | as feat_clamp, SETUP to the page CLP (item 48) |
+| feat_batv.png | After power-on: the battery voltage on the sub display - main display "0.0000", sub display "5.20", lit: DC SegV SubV apo auto, bar graph 1 segments | dial 2 (V), 0x023 = 1, B+ 5.2 V; power cycle |
+| feat_batnh.png | Battery type NiMH (page bAt) - main display "0.0000", sub display "BATnH", lit: DC SegV apo auto, bar graph 1 segments | as feat_batv; SETUP to SEt, SETUP held, SETUP once (item 47) |
 | feat_tcJ.png | Thermocouple type J selected - main display "82.9", sub display "Tc-J", lit: SegTempC apo | dial 3 TEMP, 0x00F = 1, SETUP to the tc page |
 | feat_hunt.png | Capacitance anti-hunting on: the page HUnt - main display "on", sub display "HUnT", lit: SegCapF Segn apo auto | dial 5 CAP, HUnt preset (0x020 = 0x10), 100 nF, SETUP to the page HUnt (item 41) |
 | feat_dsp2.png | Display level 2 - main display "1.2340", sub display "D5P 2", lit: DC SegV apo auto, bar graph 7 segments | dial 2 DCV; preset 0x013 = 1, 0x015 = 3, 0x020 = 8, 0x017 = 1; SETUP to page 24 |
