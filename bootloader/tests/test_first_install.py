@@ -12,7 +12,8 @@ project's firmware (firmware/build/EEVBlog.bin, `make` in firmware/).  The insta
   I3 battery 6.0 V: END status 0, the meter restarts, the starter installs the bootloader from slot A, the firmware
      runs again; flash: starter, bootloader, mark, firmware mark of the running firmware, control records INSTALL,
      TRIAL, OK; the data EEPROM is unchanged; no safety violation
-  I4 a second install: END status 0x17 ("LdE 7"), nothing written
+  I4 Bluetooth on after the restart (IMP-53); a second install: END status 0x17 ("LdE 7"), nothing written
+  I5 key code 0x92 answered with the bootloader version, 0x91 restarts into the bootloader's update mode
 """
 import os
 import struct
@@ -122,6 +123,8 @@ def run(bl_path):
     T.check('no safety violation', not s['safety'], repr(s['safety']))
 
     print('I4 a second install is refused')
+    T.check('Bluetooth on after the restart (IMP-53: RTC_BKP1R note, firmware ble/blcmd.s blcmd_bt_note_read)',
+            _bt_on(e), 'USART2 CR1 %08X' % _usart2_cr1(e))
     _open_page(e)
     link = U.Link(e)
     before = flash(e, 0x08000000, 0x60000)
@@ -162,12 +165,26 @@ def _tmpfile(name, data):
     return path
 
 
+USART2_CR1 = 0x4000440C                              # RM0038 26.6.4
+USART2_CR1_UE = 0x2000                               # bit 13: USART enabled (the firmware's Bluetooth on)
+
+
+def _usart2_cr1(e):
+    return struct.unpack('<I', flash(e, USART2_CR1, 4))[0]
+
+
+def _bt_on(e):
+    return bool(_usart2_cr1(e) & USART2_CR1_UE)
+
+
 def _open_page(e):
-    """Bluetooth on and the SETUP page Ld shown."""
+    """Bluetooth on and the SETUP page Ld shown.  A long PEAK switches Bluetooth over, so it is pressed only while
+    Bluetooth is off: after the restart of an install over Bluetooth the firmware starts with it on (IMP-53)."""
     e.command({'dial': 2})
     e.advance(3.0)
-    T.long_press(e, 'PEAK')
-    e.advance(1.0)
+    if not _bt_on(e):
+        T.long_press(e, 'PEAK')
+        e.advance(1.0)
     e.m.uc.mem_write(U.ADDR_ITEM, bytes([21]))
     T.press(e, 'SETUP', gap=0.6)
     T.check('page Ld shown', T.rd(e, U.ADDR_ITEM) == 39 and T.sub_text(e) == 'LD-BT', T.sub_text(e))
