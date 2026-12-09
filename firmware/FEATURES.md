@@ -310,7 +310,8 @@ changed, ARS 7: "r5/r6 are row-bound ... those rows may not change").
 - First install: the transfer of 2.10 with START kind 1 carries the install file; the meter writes it to flash (only if the
   bootloader area is one of EEVblog's builds and the battery is at least 4.80 V), restarts, and the starter installs the
   bootloader. Errors `LdE 7` (bootloader area not EEVblog's, nothing written), `LdE 8` (battery), `LdE 9` (install file or
-  flash step failed).
+  flash step failed). Since F-1.38 the file as read a second time for the writes (starter in RAM, slot A in flash) must have
+  the CRC-32 announced at START before anything outside slot A is written (`bft_diag` 0x070B on a mismatch).
 - Update requests: key code 0x91 of the key frame restarts the meter into the bootloader's update mode, only when the
   two-part bootloader's mark is valid (the request is left in RTC_BKP0R for the bootloader; with EEVblog's bootloader
   nothing happens); key code 0x92 is answered with the bootloader version frame `F7` (`B-` and three digits, or `B-EEV`).

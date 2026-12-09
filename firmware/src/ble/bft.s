@@ -779,10 +779,13 @@ ENDFUNC bft_finish
 @ Out      : r0 = 0 installed (the meter restarts next, bft_poll), 7 the bootloader area is not one of EEVblog's builds
 @            (already replaced or unknown: nothing written), 8 battery below 4.80 V or low (nothing written), 9 the file
 @            or a flash step failed (bft_diag = 0x0700 | step: 1 open, 2 read, 3 starter, 4 header, 5 size, 6 slot,
-@            7 slot CRC, 8 control area, 9 firmware mark, 10 starter pages)
+@            7 slot CRC, 11 file CRC (after 7), 8 control area, 9 firmware mark, 10 starter pages)
 @ Clobbers : r0-r3, r12, flags (r4-r8 saved)
 @ Install file: starter (0x400 bytes, written to 0x08000000..0x080003FF), then the slot contents: header page (0x100,
 @ header in its first 20 bytes) and the bootloader image in whole half-pages (bootloader/tools/blimage.py install).
+@ The file is read a second time for the writes; before anything outside slot A is written, the CRC-32 of the starter
+@ as staged in RAM and of slot A as written must equal the CRC START announced, so a wrong second read writes nothing
+@ the old bootloader uses.
 @ Order: slot A, control record INSTALL, firmware mark, then the starter pages 3, 2, 1 (the old bootloader still starts
 @ the firmware without them) and page 0 last: only a power cut during page 0 (about 10 ms) leaves no start.
 @ -----------------------------------------------------------------------------
@@ -911,6 +914,22 @@ LFUNC bft_install
     bl blinst_crc32
     mvns r0, r0
     ldr r1, [r4, #8]
+    cmp r0, r1
+    bne .Lin_close
+    movs r0, #11                            @ the whole file as RAM and flash now hold it has the CRC-32 START
+    str r0, [sp, #4]                        @ announced (bft_crc, checked on the first read by bft_finish): the
+    mov r0, #0xFFFFFFFF                     @ starter in bft_stage, then slot A (header page and image half-pages, in
+    ldr r1, =bft_stage                      @ file order, bft_size - 0x400 bytes by step 5); covers the starter
+    mov r2, #0x400                          @ bytes, the header page and the last half-page's padding, which no
+    bl blinst_crc32                         @ other check of this second read does; before anything outside slot A
+    ldr r1, =BLI_SLOT_A                     @ is written
+    ldr r2, =bft_size
+    ldr r2, [r2]
+    sub r2, r2, #0x400
+    bl blinst_crc32
+    mvns r0, r0
+    ldr r1, =bft_crc
+    ldr r1, [r1]
     cmp r0, r1
     bne .Lin_close
     movs r0, #8                             @ control area: erased, one INSTALL record for slot A
