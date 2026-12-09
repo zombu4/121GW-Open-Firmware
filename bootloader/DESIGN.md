@@ -248,13 +248,18 @@ build check are changed with it.
    section 1; the meter computes and compares them), and unless the battery measurement is above a limit (the
    firmware's battery measurement, DESIGN.md adc_ch5_process; limit to be set from measurements on the meter; BOR is
    off on the owner's meter, USER 0xF0, so the measured battery voltage is the only guard).
-3. Just before writing: check slot A's CRC again.  Then, with interrupts off, from a routine in RAM: write pages 3, 2
-   and 1 of the starter (erase, two half-pages, compare each).  The old bootloader still starts the firmware normally
+3. The install file is read from the card a second time for the writes (firmware ble/bft.s bft_install, steps in code
+   order): slot A is written from it and its image checked against the header's CRC-32 (step 7); then the CRC-32 of the
+   starter as staged in RAM and of slot A as written must equal the CRC-32 the companion announced at START, before
+   anything outside slot A is written (step 11, F-1.38; a mismatch ends with "LdE 9", bft_diag 0x070B); then the
+   control area gets one INSTALL record for slot A (step 8) and the firmware mark of the running firmware is written
+   (step 9).  Every flash operation runs from a RAM copy with interrupts off (nvm/blinst.s blinst_ram).  Then pages 3, 2
+   and 1 of the starter (erase, two half-pages, compare each; step 10).  The old bootloader still starts the firmware normally
    after a power cut here (section 6 facts: its start without keys uses nothing in 0x08000100..0x080003FF); only its key
    update mode is gone.  An emulator run of such a cut is not done (owner decision 2026-11-08: the writes take about
    10 to 12 ms, far too short for anyone to switch off in, and nobody cuts power on purpose during an install).  Last, page 0: erase and two half-pages, about 10 ms typical, 12 ms maximum (Table 35).  This is the only
    moment where a power cut bricks the meter (page 0 then holds no valid vector table).
-4. Write the install request in the control area; reset.  The starter finds no valid bootloader mark, installs slot A
+4. END is answered with status 0 and the meter restarts.  The starter finds no valid bootloader mark, installs slot A
    (6.2), starts it.
 
 ### 6.5 Bluetooth in the bootloader

@@ -165,7 +165,7 @@ def _tmpfile(name, data):
     return path
 
 
-USART2_CR1 = 0x4000440C                              # RM0038 26.6.4
+USART2_CR1 = 0x4000440C                              # RM0038 27.6.4 (as firmware src/inc/hw.inc cites it)
 USART2_CR1_UE = 0x2000                               # bit 13: USART enabled (the firmware's Bluetooth on)
 
 
