@@ -149,6 +149,7 @@ class Session:
         self.rec_path = None
         self.rec_rows = 0
         self.rec_start = None
+        self.rec_error = None                           # why the last recording stopped by itself (a write failed)
         self.trigger = LogTrigger()                     # which readings become rows (set by start_recording)
 
     def add(self, reading, verdict=None):
@@ -167,14 +168,30 @@ class Session:
             if self._writer is not None and self.trigger.accept(reading, verdict):
                 d = self._dec
                 num = (lambda s: s.replace('.', d)) if d != '.' else (lambda s: s)
-                self._writer.writerow([time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(reading['t']))
-                                       + d + '%03d' % int((reading['t'] % 1) * 1000),
-                                       reading.get('mode_name', ''), num(reading.get('text', '')), reading.get('unit', ''),
-                                       '' if v is None else num(repr(v)), num(reading.get('sub_text', '')),
-                                       reading.get('sub_unit', ''), ' '.join(reading.get('symbols', []))])
-                self.rec_rows += 1
-                if self.rec_rows % 50 == 0:
+                # every row goes to the file at once: a crash or a kill of the program loses no row (with a flush every
+                # 50 rows, 49 rows and even the header could be lost).  A failed write (disk full, drive removed) ends
+                # the recording here: this runs in the link's thread, which must go on with the other frames
+                try:
+                    self._writer.writerow([time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(reading['t']))
+                                           + d + '%03d' % int((reading['t'] % 1) * 1000),
+                                           reading.get('mode_name', ''), num(reading.get('text', '')),
+                                           reading.get('unit', ''), '' if v is None else num(repr(v)),
+                                           num(reading.get('sub_text', '')), reading.get('sub_unit', ''),
+                                           ' '.join(reading.get('symbols', []))])
                     self._file.flush()
+                except OSError as e:
+                    self._write_failed(e)
+                    return
+                self.rec_rows += 1
+
+    def _write_failed(self, e):
+        """A row could not be written: the recording ends, `rec_error` says why (shown in the LOG view)."""
+        self.rec_error = 'the recording stopped: %s' % e
+        try:
+            self._file.close()
+        except OSError:
+            pass                                        # the error is already kept; the handle is dropped anyway
+        self._file = self._writer = None
 
     def reset_stats(self):
         with self.lock:
@@ -193,7 +210,8 @@ class Session:
             self._writer = csv.writer(self._file, delimiter=sep)
             self._dec = dec
             self._writer.writerow(['time', 'mode', 'display', 'unit', 'value', 'sub display', 'sub unit', 'symbols'])
-            self.rec_rows, self.rec_start = 0, time.time()
+            self._file.flush()                          # the header too: the file is complete from its first moment
+            self.rec_rows, self.rec_start, self.rec_error = 0, time.time(), None
             return self.rec_path
 
     def stop_recording(self):
@@ -235,4 +253,4 @@ class Session:
             return {'last': self.last, 'frames': self.frames, 'stats': self.stats.snapshot(), 'stats_unit': unit,
                     'stats_key': '%s/%s/%s/%s' % key if key else None, 'stats_dp': self.stats_dp, 'trend': pts,
                     'recording': self._writer is not None, 'rec_path': self.rec_path, 'rec_rows': self.rec_rows,
-                    'rec_start': self.rec_start}
+                    'rec_start': self.rec_start, 'rec_error': self.rec_error}

@@ -1265,7 +1265,9 @@ function drawLog(S) {
   const rec = S.recording;
   $('recdot2').className = 'recdot' + (rec ? ' on' : ''); $('rectime2').textContent = rec ? hms(state.now - S.rec_start) : '00:00:00';
   $('recrows2').textContent = rec ? String(S.rec_rows) : S.rec_path ? String(S.rec_rows) : '—';
-  $('recpath').textContent = S.rec_path || '—'; $('recfolder').textContent = state.folder || '—';
+  // a recording that stopped by itself (a row could not be written: record.py rec_error) says why in place of its path
+  $('recpath').textContent = !rec && S.rec_error ? S.rec_error + ' (' + (S.rec_path || '') + ')' : S.rec_path || '—';
+  $('recfolder').textContent = state.folder || '—';
   setText($('rec'), rec ? 'Stop' : 'Record');
   const P = state.prefs || {}, lim = state.derived && state.derived.limit || {};
   seg($('lt-mode'), P.log_trigger);

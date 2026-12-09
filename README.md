@@ -94,10 +94,10 @@ them it is built unsigned as before.
 | `meter121/display.py` | the status frame decoded as the meter's display shows it; the decimal point and unit tables come from the firmware |
 | `meter121/record.py` | statistics, trend history, CSV recording |
 | `meter121/server.py` | local server between the window and the program (127.0.0.1 only; commands need a custom header) |
-| `meter121/releases.py` | the fast firmware's releases: latest version, image downloaded and checked (SHA-256, header) |
-| `meter121/transfer.py` | the file transfer to the meter's SD card (packets with CRC-16, stop and wait, retries) |
+| `meter121/releases.py` | firmware and bootloader releases: latest version, files downloaded from GitHub for every update and checked (SHA-256, content) |
+| `meter121/transfer.py` | the transfers to the meter: the firmware's page Ld (packets with CRC-16, stop and wait, retries) and the bootloader's update mode (two packets in flight) |
 | `meter121/clock.py` | NTP query and the meter's set-clock frame |
-| `meter121/paths.py` | the user's settings, cache and documents folders |
+| `meter121/paths.py` | the user's settings and documents folders, and the cache folder of 1.3.8 and older, whose release files are removed |
 | `meter121/eventlog.py` | the event log file `events.log` next to the settings file (one line per event, a marker per start, rotated at 1 MiB to `events.log.1`); it is not anonymised and is not meant to be sent as it is: send the report instead |
 | `meter121/derived.py` | values computed on the computer: REL percent, 4-20 / 0-20 mA loop percent, Pt100 / Pt1000 temperature (IEC 60751), limit test |
 | `meter121/keys.py` | remote keys (short and long codes of the firmware's key routine) |

@@ -122,6 +122,11 @@ THEMES = ('dark', 'light', 'system')
 CSV_FORMATS = {'comma': (',', '.'), 'semicolon': (';', ',')}
 
 
+def _missed_text(missed):
+    """The end of an update's failure message: why the restart decided (a missing END answer), or nothing."""
+    return '' if missed is None else ' (the END answer did not come: %s)' % missed
+
+
 class Companion:
     def __init__(self, folder=None):
         """folder: the recordings folder given on the command line (--folder); it then overrides the setting."""
@@ -905,10 +910,14 @@ class Companion:
                 raise transfer.TransferError('%s has %d bytes; the two-part bootloader takes firmware images of at most %d '
                                              'bytes' % (text, len(data), install.BL_FW_MAX))
             self._enter_update_mode()
-            self._boot_send(data, transfer.KIND_FIRMWARE, None, text)
+            # a missing END answer is left to the restart: START erased the firmware mark (bootloader bl_ble.s), so the
+            # meter comes back with a firmware only when END was accepted
+            missed = self._boot_send(data, transfer.KIND_FIRMWARE, None, text)
+            if missed is not None:
+                self._end_missed(missed)
             expect = pick['expect']                      # None: a file of the user's own, whose version is not known
             self._wait_restart(lambda: self.mode == 'firmware' and (expect is None or self.version == expect),
-                               'the meter did not come back with %s' % text, 'it starts %s' % text,
+                               'the meter did not come back with %s%s' % (text, _missed_text(missed)), 'it starts %s' % text,
                                poll=self._version_kept_link)
             u.update(message='')
         else:
@@ -938,22 +947,35 @@ class Companion:
                                              'update the firmware first')
             self._sender = transfer.Sender(self.link.send)
             self._wait_ld()
+            packed = self.packed_fw()
             try:
-                packed = self.packed_fw()
                 self._send_tracked(lambda: self._sender.run(first, kind=transfer.KIND_INSTALL, packed=packed), len(first),
                                    text)
-            except transfer.TransferError as e:
-                # F-1.03 as first built could restart before its END answer went out (2026-11-04): the meter's own
-                # report after the restart decides
-                if 'no answer to packet' not in str(e):
-                    raise
+                missed = None
+            except transfer.NoEndAnswer as e:
+                # only a missing END answer is left to the restart (F-1.03 as first built could restart before its END
+                # answer went out, 2026-11-04): the meter reports EEVblog's bootloader until the install was done.  A
+                # missing answer to START or DATA is an error: the meter never got END and wrote nothing
+                missed = self._end_missed(e)
         else:
+            before = self.bl
             self._enter_update_mode()
             ver = releases.version_of_bootloader(text) if pick['expect'] else None     # a file of the user's own: version word 0
-            self._boot_send(boot, transfer.KIND_BOOTLOADER, ver[0] << 16 | ver[1] << 8 | ver[2] if ver else None, text)
+            missed = self._boot_send(boot, transfer.KIND_BOOTLOADER, ver[0] << 16 | ver[1] << 8 | ver[2] if ver else None,
+                                     text)
+            # a bootloader transfer leaves the firmware mark: after a refused END the old bootloader starts the old
+            # firmware too.  Only an expected version other than the one before (known) tells an accepted END from a
+            # refused one
+            if missed is not None:
+                if pick['expect'] is None or before is None or pick['expect'] == before:
+                    raise missed
+                self._end_missed(missed)
         expect = pick['expect']
-        self._wait_restart(lambda: self.bl == expect if expect else self.mode == 'firmware',
-                           'the meter did not report bootloader %s' % text if expect else 'the meter did not restart into its firmware',
+        # mode 'firmware' too: in update mode self.bl is the running bootloader already, which a reinstall of the same
+        # version would match before any restart; mode 'firmware' comes only from a running firmware's version answer
+        self._wait_restart(lambda: self.mode == 'firmware' and (self.bl == expect if expect else True),
+                           ('the meter did not report bootloader %s' % text if expect else
+                            'the meter did not restart into its firmware') + _missed_text(missed),
                            'it starts bootloader %s' % text, poll=self._version_kept_link)
         u.update(message='')
 
@@ -1033,9 +1055,25 @@ class Companion:
             raise transfer.TransferError(failure)
 
     def _boot_send(self, data, kind, version, text):
+        """Send `data` to the bootloader in update mode.  Returns None, or the NoEndAnswer when END went out and its
+        answer did not come (the caller decides by the meter's report after the restart); other errors are raised."""
         self._sender = transfer.BootSender(self.link.send)
         packed = self.packed_bl()
-        self._send_tracked(lambda: self._sender.run(data, kind, version, packed=packed), len(data), text)
+        try:
+            self._send_tracked(lambda: self._sender.run(data, kind, version, packed=packed), len(data), text)
+        except transfer.NoEndAnswer as e:
+            return e
+        return None
+
+    def _end_missed(self, e):
+        """A transfer whose END answer did not come, left to the restart: progress full, the sender done (as
+        _send_tracked after a transfer that ended well); the transfer record keeps the missing answer.  Returns `e`."""
+        total = self._sender.total if self._sender is not None else 0
+        if total:
+            self.update.update(done=total, total=total)
+        self._sender = None
+        self.event('END answer missing: the meter\'s report after the restart decides (%s)' % e)
+        return e
 
     def _send_tracked(self, job, total, text):
         u = self.update

@@ -3,8 +3,9 @@ and checked.
 
 Releases of the fast firmware are tagged vA.B.C and carry firmware-<tag>.zip with 2_fast/EEVBlog.bin and the zip's
 SHA-256 in firmware-<tag>.zip.sha256.  The meter shows the version as F-A.BC (the firmware's config.inc and
-.github/scripts/check_fw_version.py on main), so "F-1.01" is release v1.0.1.  Downloaded images are kept in the user's
-cache folder so a second update of another meter needs no download.  Standard library only.
+.github/scripts/check_fw_version.py on main), so "F-1.01" is release v1.0.1.  Every update downloads its files from
+GitHub and checks them (SHA-256 of the zip, then the content); nothing is kept between updates (the cache of companion
+1.3.8 and older is removed: remove_old_cache).  Standard library only.
 
 Releases of the bootloader (branch bootloader) are tagged bl-vA.B.C and carry bootloader-<tag>.zip with install.bin
 (starter and bootloader, for the first install through the firmware) and blimage.bin (the bootloader image, for an
@@ -46,8 +47,34 @@ class ReleaseError(Exception):
     pass
 
 
-def cache_dir():
-    return paths.cache_dir()
+OLD_CACHE_FILES = ('EEVBlog.bin', 'install.bin', 'blimage.bin')
+
+
+def remove_old_cache():
+    """Delete the release files companion 1.3.8 and older kept (paths.old_cache_dir()/<tag>/), best effort.  Only those
+    files (and their .part copies) in folders named like a release tag are deleted, then the folders if that left them
+    empty: never a whole tree, since the folder comes from XDG_CACHE_HOME / LOCALAPPDATA and could be shared.  A link
+    or the settings folder is left alone."""
+    root = paths.old_cache_dir()
+    try:
+        linked = os.path.islink(root) or getattr(os.path, 'isjunction', lambda p: False)(root)   # Windows junction
+        if not os.path.isdir(root) or linked or os.path.realpath(root) == os.path.realpath(paths.config_dir()):
+            return
+        for name in os.listdir(root):
+            folder = os.path.join(root, name)
+            if not (TAG.fullmatch(name) or BL_TAG.fullmatch(name)) or os.path.islink(folder) or not os.path.isdir(folder):
+                continue
+            for f in OLD_CACHE_FILES:
+                for p in (os.path.join(folder, f), os.path.join(folder, f + '.part')):
+                    if os.path.isfile(p) and not os.path.islink(p):
+                        os.remove(p)
+            try:
+                os.rmdir(folder)                        # only when empty: anything else in it stays
+            except OSError:
+                pass
+        os.rmdir(root)
+    except OSError:
+        pass                                            # the files are no longer read: a leftover does no harm
 
 
 def version_of_meter(text):
@@ -210,29 +237,17 @@ def check_bootloader_image(data):
 
 
 def image(tag):
-    """The fast build's EEVBlog.bin of release `tag` (bytes), from the cache or downloaded and checked."""
-    path = os.path.join(cache_dir(), tag, 'EEVBlog.bin')
-    if os.path.isfile(path):
-        data = open(path, 'rb').read()
-        if check_image(data) is None:
-            return data
+    """The fast build's EEVBlog.bin of release `tag` (bytes), downloaded from GitHub and checked (every time: a file
+    kept on the computer could have been damaged since)."""
+    remove_old_cache()
     zname = 'firmware-%s.zip' % tag
-    blob = _get(ASSET % (REPO, tag, zname))
-    want = _get(ASSET % (REPO, tag, zname + '.sha256')).decode('ascii', 'replace').split()[0].lower()
-    got = hashlib.sha256(blob).hexdigest()
-    if got != want:
-        raise ReleaseError('%s: SHA-256 %s does not match the published %s' % (zname, got, want))
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+    with _zip_checked(tag, zname) as z:
         if '2_fast/EEVBlog.bin' not in z.namelist():
             raise ReleaseError('%s has no 2_fast/EEVBlog.bin' % zname)
         data = z.read('2_fast/EEVBlog.bin')
     bad = check_image(data)
     if bad:
         raise ReleaseError('%s: not a 121GW application image: %s' % (zname, bad))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + '.part', 'wb') as f:
-        f.write(data)
-    os.replace(path + '.part', path)
     return data
 
 
@@ -258,13 +273,9 @@ def check_install(data):
 
 
 def bootloader_files(tag):
-    """(install.bin, blimage.bin) of bootloader release `tag`, from the cache or downloaded and checked."""
-    folder = os.path.join(cache_dir(), tag)
-    paths_ = [os.path.join(folder, n) for n in ('install.bin', 'blimage.bin')]
-    if all(os.path.isfile(p) for p in paths_):
-        inst, boot = (open(p, 'rb').read() for p in paths_)
-        if check_install(inst) is None and boot:
-            return inst, boot
+    """(install.bin, blimage.bin) of bootloader release `tag`, downloaded from GitHub and checked (every time: the
+    bootloader checks only length and CRC-32 of blimage.bin, which the sender computes from the same bytes)."""
+    remove_old_cache()
     zname = 'bootloader-%s.zip' % tag
     with _zip_checked(tag, zname) as z:
         names = z.namelist()
@@ -274,11 +285,9 @@ def bootloader_files(tag):
     bad = check_install(inst)
     if bad:
         raise ReleaseError('%s: %s' % (zname, bad))
+    bad = check_bootloader_image(boot)
+    if bad:
+        raise ReleaseError('%s: blimage.bin: %s' % (zname, bad))
     if inst[0x500:0x500 + len(boot)] != boot:
         raise ReleaseError('%s: install.bin and blimage.bin hold different bootloaders' % zname)
-    os.makedirs(folder, exist_ok=True)
-    for p, d in zip(paths_, (inst, boot)):
-        with open(p + '.part', 'wb') as f:
-            f.write(d)
-        os.replace(p + '.part', p)
     return inst, boot

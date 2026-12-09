@@ -1,4 +1,5 @@
-"""Folders of the user running the program: home, settings, cache, documents.
+"""Folders of the user running the program: home, settings, documents, and the cache folder of companion 1.3.8 and older
+(old_cache_dir), whose release files are removed.
 
 On macOS and Linux the home folder comes from the account database (pwd) of the user the program runs as, not from the
 HOME variable, which a launcher can pass on from another user (for example sudo -u without -H); on Windows from the
@@ -23,7 +24,9 @@ def config_dir():
     return os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.join(home(), '.config'), '121GW-Companion')
 
 
-def cache_dir():
+def old_cache_dir():
+    """Where companion 1.3.8 and older kept downloaded release files.  Nothing is read from it any more (every update
+    downloads its files from GitHub): releases.remove_old_cache deletes those files only."""
     if sys.platform == 'darwin':
         return os.path.join(home(), 'Library', 'Caches', '121GW-Companion')
     if sys.platform == 'win32':

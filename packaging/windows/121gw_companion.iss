@@ -2,7 +2,7 @@
 ;   ISCC /DAppVersion=1.2.3 /DSourceDir=<dist\121gw-companion> /DOutputDir=<dir> /DLicenseFile=<LICENSE> /DThirdParty=<THIRD_PARTY_LICENSES.txt> packaging\windows\121gw_companion.iss
 ; Installs the PyInstaller one-folder output (Python, bleak with its WinRT backend, pywebview, the page) for all users in
 ; Program Files (administrator rights, asked by Windows), with a Start menu entry and an optional desktop icon.  The
-; program writes nothing into its folder: settings, cache and recordings are per user (meter121/paths.py).  Without
+; program writes nothing into its folder: settings and recordings are per user (meter121/paths.py).  Without
 ; administrator rights, "/CURRENTUSER" on the command line installs for the current user only (%LOCALAPPDATA%\Programs).
 ; A per-user copy left by an installer of 1.2.1 or before is removed first, so the program is not installed twice.
 ; The window is a Microsoft Edge WebView2 window (part of Windows 11 and current Windows 10); without it the program

@@ -54,6 +54,12 @@ class TransferError(Exception):
     pass
 
 
+class NoEndAnswer(TransferError):
+    """END went out but no answer came back: either its retries were used up, or the link failed while it was sent
+    again (the meter restarts half a second after it answers END, ble/bft.s and bootloader bl_ble.s, and the restart
+    drops the link).  Whether END was accepted is then decided by what the meter reports after its restart."""
+
+
 def pack_stream(data, piece=PIECE):
     """The packed stream of `data` (module docstring): per piece raw length u16, packed length u16, raw deflate."""
     out = bytearray()
@@ -130,6 +136,8 @@ def answer(frame):
 class Sender:
     """Runs a transfer over `send` (bytes -> None) with the answers put into `answers` (a queue of answer tuples)."""
 
+    HINT = ' (is "Ld-bt" still shown on the meter?)'    # added to "no answer": the page Ld must stay shown
+
     def __init__(self, send):
         self.send = send
         self.answers = queue.Queue()
@@ -138,12 +146,22 @@ class Sender:
         self.cancelled = False
         self.stats = new_stats()
 
-    def _ask(self, pkt, seq, timeout):
+    def _ask(self, pkt, seq, timeout, is_end=False):
+        """Send `pkt` until the answer with `seq` comes, RETRIES times at most: (status, next).  `is_end`: the packet is
+        END, whose missing answer raises NoEndAnswer; a send that fails after END went out once is the meter's restart
+        (the link drops with it) and raises NoEndAnswer at once.  Every other missing answer raises TransferError."""
         st = self.stats
+        sent_once = False
         for _ in range(RETRIES):
             while not self.answers.empty():
                 self.answers.get_nowait()
-            self.send(pkt)
+            try:
+                self.send(pkt)
+            except (RuntimeError, OSError, TimeoutError) as e:
+                if is_end and sent_once:
+                    raise NoEndAnswer('no answer to packet %d, then the link failed (%s)' % (seq, e)) from e
+                raise
+            sent_once = True
             st['sends'] += 1
             sent = time.monotonic()
             end = sent + timeout
@@ -167,7 +185,7 @@ class Sender:
             if not answered:
                 st['timeouts'] += 1
                 st['waited_s'] += timeout
-        raise TransferError('no answer to packet %d (is "Ld-bt" still shown on the meter?)' % seq)
+        raise (NoEndAnswer if is_end else TransferError)('no answer to packet %d%s' % (seq, self.HINT))
 
     def probe(self, timeout=1.5):
         """True when the meter answers a status request, i.e. it shows the page Ld."""
@@ -231,7 +249,7 @@ class Sender:
                 raise TransferError('packet %d: %s' % (n, STATUS_TEXT.get(status, status)))
             n += 1
             self.done = min(self.total, n * MAX_PAYLOAD)
-        status, info = self._ask(packet(T_END, len(pkts)), len(pkts), TIMEOUT_END)
+        status, info = self._ask(packet(T_END, len(pkts)), len(pkts), TIMEOUT_END, is_end=True)
         if status in (0x14, 0x15):
             raise TransferError('%s: the card holds the old EEVBlog.bin untouched or none at all; do not use the update keys,'
                                 ' send the file again' % STATUS_TEXT[status])
@@ -256,6 +274,8 @@ def boot_version(sender, timeout=1.5):
 class BootSender(Sender):
     """The bootloader's update protocol: START (the meter erases, then answers), DATA with two packets in flight, END
     (the meter checks the flash and restarts half a second after its answer)."""
+
+    HINT = ''                                     # the bootloader shows -IAP-, there is no page to keep shown
 
     def run(self, data, kind=KIND_FIRMWARE, version=None, packed=False):
         """`packed` (bootloader B-1.15 on): the DATA packets carry the packed stream."""
@@ -345,7 +365,7 @@ class BootSender(Sender):
                     raise TransferError('packet %d: %s' % (seq, BOOT_STATUS_TEXT.get(status, status)))
             if stalled:
                 time.sleep(0.3)                       # let packets still in flight be answered and dropped
-        status, _ = self._ask(packet(T_END, len(pkts)), len(pkts), TIMEOUT_START)
+        status, _ = self._ask(packet(T_END, len(pkts)), len(pkts), TIMEOUT_START, is_end=True)
         if status:
             raise TransferError('END: %s' % BOOT_STATUS_TEXT.get(status, status))
         return 0

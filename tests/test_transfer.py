@@ -129,6 +129,94 @@ class Stats(unittest.TestCase):
         self.assertAlmostEqual(st['waited_s'], 0.3)
 
 
+class EndAnswer(unittest.TestCase):
+    """A missing END answer is NoEndAnswer (the caller leaves it to the meter's report after its restart); a missing answer
+    to any other packet is a plain TransferError (critique C2 / C3, 2026-12-08)."""
+
+    def setUp(self):
+        saved = (transfer.TIMEOUT_DATA, transfer.TIMEOUT_END, transfer.TIMEOUT_START, transfer.RTO_MIN)
+        transfer.TIMEOUT_DATA = transfer.TIMEOUT_END = transfer.TIMEOUT_START = 0.02
+        transfer.RTO_MIN = 0.01
+        self.addCleanup(lambda: (setattr(transfer, 'TIMEOUT_DATA', saved[0]), setattr(transfer, 'TIMEOUT_END', saved[1]),
+                                 setattr(transfer, 'TIMEOUT_START', saved[2]), setattr(transfer, 'RTO_MIN', saved[3])))
+        self.image = bytes(range(256)) * 10                     # 12 DATA packets
+        self.n = -(-len(self.image) // transfer.MAX_PAYLOAD)
+
+    def test_end_unanswered_page_ld(self):
+        s = transfer.Sender(None)
+        m = FakeReceiver(s, lose={(transfer.T_END, self.n): 99})
+        with self.assertRaises(transfer.NoEndAnswer) as cm:
+            s.run(self.image)
+        self.assertEqual(bytes(m.data), self.image)
+        self.assertIn('no answer to packet %d' % self.n, str(cm.exception))
+        self.assertIn('Ld-bt', str(cm.exception))
+        self.assertEqual(s.stats['timeouts'], transfer.RETRIES)
+
+    def test_end_unanswered_bootloader_has_no_page_hint(self):
+        s = transfer.BootSender(None)
+        FakeReceiver(s, lose={(transfer.T_END, self.n): 99})
+        with self.assertRaises(transfer.NoEndAnswer) as cm:
+            s.run(self.image)
+        self.assertNotIn('Ld-bt', str(cm.exception))
+
+    def test_data_or_start_unanswered_is_not_no_end_answer(self):
+        for key in ((transfer.T_START, 0), (transfer.T_DATA, 5)):
+            s = transfer.Sender(None)
+            FakeReceiver(s, lose={key: 99})
+            with self.assertRaises(transfer.TransferError) as cm:
+                s.run(self.image)
+            self.assertNotIsInstance(cm.exception, transfer.NoEndAnswer, key)
+            self.assertIn('no answer to packet %d' % key[1], str(cm.exception))
+
+    def test_link_fails_after_end_went_out(self):
+        """The meter restarts after its END answer, which was lost: the next END send finds the link down."""
+        for cls in (transfer.Sender, transfer.BootSender):
+            s = cls(None)
+            m = FakeReceiver(s, lose={(transfer.T_END, self.n): 99})
+            inner = m.send
+
+            def send(pkt, inner=inner, state={'end': 0}):
+                if pkt[2] == transfer.T_END:
+                    state['end'] += 1
+                    if state['end'] > 1:
+                        raise RuntimeError('not connected')
+                return inner(pkt)
+            s.send = send
+            with self.assertRaises(transfer.NoEndAnswer) as cm:
+                s.run(self.image)
+            self.assertIn('then the link failed (not connected)', str(cm.exception), cls.__name__)
+
+    def test_link_fails_at_the_first_end_send(self):
+        """END never left: the send error is raised as it is."""
+        s = transfer.Sender(None)
+        m = FakeReceiver(s)
+        inner = m.send
+
+        def send(pkt):
+            if pkt[2] == transfer.T_END:
+                raise OSError('the write was cancelled')
+            return inner(pkt)
+        s.send = send
+        with self.assertRaises(OSError):
+            s.run(self.image)
+
+    def test_cancel_is_not_no_end_answer(self):
+        """Cancelled while waiting for the END answer: "cancelled", not NoEndAnswer."""
+        s = transfer.Sender(None)
+        m = FakeReceiver(s, lose={(transfer.T_END, self.n): 99})
+        inner = m.send
+
+        def send(pkt):
+            if pkt[2] == transfer.T_END:
+                s.cancelled = True
+            return inner(pkt)
+        s.send = send
+        with self.assertRaises(transfer.TransferError) as cm:
+            s.run(self.image)
+        self.assertNotIsInstance(cm.exception, transfer.NoEndAnswer)
+        self.assertEqual(str(cm.exception), 'cancelled')
+
+
 
 def unpack_stream(stream):
     """The file of a packed stream as the meter unpacks it (ble/bft.s bft_zdata, bl_ble.s bl_zdata): every piece must
