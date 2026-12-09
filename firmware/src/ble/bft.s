@@ -921,7 +921,7 @@ LFUNC bft_install
     mov r0, #0xFFFFFFFF                     @ starter in bft_stage, then slot A (header page and image half-pages, in
     ldr r1, =bft_stage                      @ file order, bft_size - 0x400 bytes by step 5); covers the starter
     mov r2, #0x400                          @ bytes, the header page and the last half-page's padding, which no
-    bl blinst_crc32                         @ other check of this second read does; before anything outside slot A
+    bl blinst_crc32                         @ other check of this second read covers in full; before anything outside slot A
     ldr r1, =BLI_SLOT_A                     @ is written
     ldr r2, =bft_size
     ldr r2, [r2]
