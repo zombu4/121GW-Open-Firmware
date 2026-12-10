@@ -264,7 +264,8 @@ class Settings:
             for _ in range(GET_RETRIES):
                 try:
                     status, field, data = self.c.request(T_GET, bytes([start, most] + ([1] if self.user_cont else [])),
-                                                         retries=1, timeout=GET_PAGE_WAIT)
+                                                         retries=1, timeout=GET_PAGE_WAIT,
+                                                         answer=card.ANSWER_HEAD + most * (4 if self.user_cont else 3))
                     break
                 except card.CardError:
                     if self.c.cancelled:

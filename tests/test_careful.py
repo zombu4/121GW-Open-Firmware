@@ -10,6 +10,7 @@ import unittest
 from support import FakeMeter, frames, make_client, sample_files
 from test_app import AppCase, status_frame, wait
 from meter121 import app as app_mod, card, report
+from meter121 import settings as meter_settings
 
 
 class CardPieces(unittest.TestCase):
@@ -316,25 +317,49 @@ class Link2Connect(AppCase):
         self.assertEqual(self.codes().count(0xA8), n + 1)
         self.assertTrue(any('link 2 set again' in e for _, e in self.app.events))
 
-    def test_large_pieces_with_link_2(self):
+    def test_small_pieces_with_link_2(self):
         self.assertTrue(self.app.small_pieces())          # before link 2: careful pieces
-        self.assertEqual(self.app._l2_answer_wait(), 0.0)
+        self.assertEqual(self.app._l2_block_time(), 0.0)
         self.app._link2_connect()
         self.assertTrue(self.app.small_pieces())          # F-1.31 pauses link 2 on page Ld: its answers go plain
         self.app.version = 'F-1.32'
         self.assertTrue(self.app.careful_wanted())
-        self.assertFalse(self.app.small_pieces())         # TEXT blocks are repaired: the pieces of a new module
-        blocks = -(-app_mod.L2_ANSWER_MAX // frames.L2_TEXT_MAX)
-        want = 2.0 * blocks * app_mod.PACE_TICKS[app_mod.PACE_START] * frames.L2_TICK_S + 1.0
-        self.assertAlmostEqual(self.app._l2_answer_wait(), want)
-        self.assertIn('careful mode     link 2: card and settings answers in repaired blocks', report.build(self.app))
+        self.assertTrue(self.app.small_pieces())          # issue 49: a lost block loses a whole answer, link 2 or not
+        block = app_mod.PACE_TICKS[app_mod.PACE_START] * frames.L2_TICK_S
+        self.assertAlmostEqual(self.app._l2_block_time(), block)
+        self.assertIn('careful mode     on: card and settings answers in adaptive small pieces (old BLE112 module, '
+                      'MTU 23), link 2 on', report.build(self.app))
         c = card.Client(lambda _b: None, None)
-        c.min_timeout = 0.6
+        c.block_time = block
+        self.assertAlmostEqual(c.l2_wait(), 2.0 * 17 * block + 1.0)                       # 243 bytes: 17 blocks
+        self.assertAlmostEqual(c.l2_wait(card.ANSWER_HEAD + 16), 2.0 * 2 * block + 1.0)   # a 16-byte piece: 2
+        c.block_time = 0.1
         c.answers = queue.Queue()
         t0 = time.monotonic()
         with self.assertRaises(card.CardError):
-            c.request(card.T_CHUNK, card.chunk_request(0), timeout=0.1, retries=1)
-        self.assertGreaterEqual(time.monotonic() - t0, 0.6)   # a short timeout is raised to the link 2 answer time
+            c.request(card.T_CHUNK, card.chunk_request(0, 16), timeout=0.1, retries=1, answer=card.ANSWER_HEAD + 16)
+        dt = time.monotonic() - t0
+        self.assertGreaterEqual(dt, 1.4)                   # raised to 2 x 2 blocks x 0.1 s + 1 s
+        self.assertLess(dt, 3.0)                           # not to the 243-byte wait (4.4 s)
+
+    def test_careful_pieces_and_pages_ask_for_their_own_wait(self):
+        """A careful CHUNK names 11 + its piece size, a paged GET 11 + entries x 4 (issue 49)."""
+        seen = []
+
+        class Rec:
+            cancelled = False
+
+            def request(self, rtype, payload=b'', timeout=None, retries=1, answer=card.ANSWER_MAX):
+                seen.append((rtype, answer))
+                raise card.CardError('no answer')
+        with self.assertRaises(card.CardError):
+            card.Card(Rec(), careful=True)._careful_chunks(100)
+        self.assertEqual({a for t, a in seen if t == card.T_CHUNK},
+                         {card.ANSWER_HEAD + s for s in card.CAREFUL_SIZES if s <= card.CAREFUL_START})
+        seen.clear()
+        with self.assertRaises(card.CardError):
+            meter_settings.Settings(Rec(), paged=True)._paged_get()
+        self.assertEqual(seen[0][1], card.ANSWER_HEAD + 4 * meter_settings.GET_PAGE_FIRST)
 
     def test_paused_on_page_ld(self):
         self.app._link2_connect()

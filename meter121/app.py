@@ -93,7 +93,6 @@ PACE_START = 2                                   # 20 ticks, 5 blocks a second (
 PACE_WINDOW = 10.0                               # seconds of one judgement of the pace
 PACE_UP_CLEAN = 3                                # windows without a lost block before one step faster
 PACE_DOWN = 2                                    # steps slower at a lost block or a stalled link (as TCP: down fast, up slowly)
-L2_ANSWER_MAX = 243                              # bytes of the largest page Ld answer (ble/bftsd.s: 8 + 3 + 232)
 HB_SEND = 5.0                                    # IMP-56: the byte 0xFE ("still here") when nothing was written for this long
 HB_ON, HB_OFF = b'\xFE', b'\xFD'                 # the meter's watch: on (kept alive by any byte) / off before a disconnect
 ALIVE_GAP = 8.0                                  # seconds without a byte from the meter (outside page Ld) before asking it
@@ -562,14 +561,13 @@ class Companion:
         self.event('page Ld left by the program (LEAVE request)')
         return {'ok': True}
 
-    def _l2_answer_wait(self):
-        """Seconds a card or settings request waits at least with link 2 on: twice the blocks of the largest answer
-        (243 bytes, 15 in each TEXT block) at the block pace, plus a second; 0 without link 2."""
+    def _l2_block_time(self):
+        """Seconds of one link-2 block at the current pace, 0 without link 2: card.Client waits at least twice the
+        blocks of the answer it asks for, plus a second (card.Client.l2_wait)."""
         c = self.l2c
         if not c.get('on'):
             return 0.0
-        blocks = -(-L2_ANSWER_MAX // frames.L2_TEXT_MAX)
-        return 2.0 * blocks * PACE_TICKS[c['pace']] * frames.L2_TICK_S + 1.0
+        return PACE_TICKS[c['pace']] * frames.L2_TICK_S
 
     def packed_fw(self):
         """True when the firmware packs card reads (READZ) and takes packed page Ld transfers (F-1.32 on, IMP-63)."""
@@ -591,13 +589,12 @@ class Companion:
         return v is not None and v >= PACKED_MIN_BOOTLOADER
 
     def small_pieces(self):
-        """True when card and settings answers must come in small pieces: an old BLE112 link (careful_wanted) without
-        link 2 on page Ld.  With link 2 on and F-1.32 or newer the page Ld answers travel in TEXT blocks whose damaged
-        bytes are repaired (firmware ble/link2.s), so they come whole, in the large pieces of a new module; F-1.31 pauses
-        link 2 on page Ld (its answers go plain)."""
-        v = releases.version_of_meter(self.version)
-        ld_blocks = self.l2c.get('on') and v is not None and v >= PACKED_MIN_VERSION
-        return self.careful_wanted() and not ld_blocks
+        """True when card and settings answers come in small, adaptive pieces: every old BLE112 link (careful_wanted),
+        link 2 on or off.  Link 2 repairs damaged bytes inside a block, but a block the PC's Bluetooth loses is gone,
+        and with it the whole answer: a 232-byte piece needs 16 blocks in a row (GitHub issue 49, a USB dongle that lost
+        a fifth of them: every download failed at chunk 0).  The adaptive pieces halve after a lost one and grow again
+        after good ones, so a good link still gets large pieces."""
+        return self.careful_wanted()
 
     def careful_wanted(self):
         """True when the link is to an old BLE112 module (MTU 23) and the firmware knows careful mode (F-1.19 on)."""
@@ -1283,7 +1280,7 @@ class Companion:
         self._bft_what = what
         sender = self._ops_sender = transfer.Sender(self.link.send)
         client = card.Client(self.link.send, self._ext_answers)
-        client.min_timeout = self._l2_answer_wait()
+        client.block_time = self._l2_block_time()
         self._card_client = client
         while not self._ext_answers.empty():
             self._ext_answers.get_nowait()

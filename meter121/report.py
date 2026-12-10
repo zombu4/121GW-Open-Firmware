@@ -127,8 +127,8 @@ def link_details(app):
     w('advertisement signal  %s' % sig)
     w('MTU              %s' % ('%d bytes (bleak client mtu_size)' % st['mtu'] if st['mtu'] is not None else
                                'not available from the Bluetooth backend'))
-    w('careful mode     %s' % ('on: small card answers (old BLE112 module, MTU 23)' if app.small_pieces() else
-                               'link 2: card and settings answers in repaired blocks, large pieces' if app.careful_wanted() else
+    w('careful mode     %s' % (('on: card and settings answers in adaptive small pieces (old BLE112 module, MTU 23)%s'
+                                % (', link 2 on' if app.l2c.get('on') else '')) if app.small_pieces() else
                                'off (MTU %s; careful mode is for the old BLE112 module and firmware F-1.19 or newer)'
                                % (st['mtu'] if st['mtu'] is not None else 'unknown')))
     c = getattr(app, 'l2c', None) or {}

@@ -67,6 +67,9 @@ STATUS_TEXT = {ST_OK: 'accepted',
 CARD_STEP = {1: 'open', 2: 'seek', 3: 'read', 4: 'delete', 5: 'getfree / close', 6: 'format'}
 NAME_ENCODING = 'latin-1'                          # the meter's names are bytes; the permitted ones are ASCII
 CHUNK = transfer.MAX_PAYLOAD                       # 232: bytes of one CHUNK answer (bft.s BFT_MAXPAY)
+ANSWER_HEAD = 11                                   # B5 5B 82 seq(2) len(1) status(1) field(2) .. crc16(2) (bftsd.s)
+ANSWER_MAX = ANSWER_HEAD + CHUNK                   # 243: the largest answer (bftsd.s: 8 + 3 + 232)
+L2_TEXT_MAX = 15                                   # answer bytes in one link-2 TEXT block (frames.L2_TEXT_MAX)
 WINDOW = 8192                                      # largest READ (bft.s BFT_STAGE_LEN)
 WINDOW_Z = 4096                                    # largest READZ (bftsd.s BFX_READZ_MAX)
 PROBE_WAIT, PROBE_TRIES = 3.0, 1                   # READZ asked once when the firmware version is not known (a
@@ -275,12 +278,20 @@ class Client:
         self.send, self.answers = send, answers
         self.seq = 0
         self.cancelled = False
-        self.min_timeout = 0.0                         # link 2 (app.py): the time a whole answer takes at the block pace
+        self.block_time = 0.0                          # link 2 (app.py): seconds of one block at the pace; 0 without
 
-    def request(self, rtype, payload=b'', timeout=None, retries=RETRIES):
+    def l2_wait(self, answer=ANSWER_MAX):
+        """Seconds a request waits at least with link 2 on for an answer of at most `answer` bytes: twice its TEXT
+        blocks (15 bytes each) at the block pace, plus a second; 0 without link 2."""
+        if not self.block_time:
+            return 0.0
+        return 2.0 * -(-answer // L2_TEXT_MAX) * self.block_time + 1.0
+
+    def request(self, rtype, payload=b'', timeout=None, retries=RETRIES, answer=ANSWER_MAX):
         """(status, field, data) of the answer to the request; CardError after `retries` sends without an answer.  The
-        status is returned as it is (the caller decides)."""
-        timeout = max(timeout or TIMEOUTS.get(rtype, 10.0), self.min_timeout)
+        status is returned as it is (the caller decides).  `answer`: the most bytes the answer can have (GitHub issue
+        49: a small piece waits for its own blocks with link 2 on, not for the largest answer's)."""
+        timeout = max(timeout or TIMEOUTS.get(rtype, 10.0), self.l2_wait(answer))
         self.seq = (self.seq + 1) & 0xFFFF
         seq = self.seq
         pkt = transfer.packet(rtype, seq, payload)
@@ -468,7 +479,7 @@ class Card:
                 t0 = time.monotonic()
                 try:
                     status, field, data = self.c.request(T_CHUNK, chunk_request(idx, size), retries=1,
-                                                         timeout=self._careful_wait())
+                                                         timeout=self._careful_wait(), answer=ANSWER_HEAD + size)
                 except CardError:
                     if self.c.cancelled:
                         raise
