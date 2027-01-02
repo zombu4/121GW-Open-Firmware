@@ -42,5 +42,6 @@ Only the first time. The app is free and not paid-signed by Apple, which is why 
 TXT
 fi
 rm -f "$out"
-hdiutil create -quiet -volname "121GW Companion" -srcfolder "$stage" -ov -format UDZO "$out"
+# not -quiet: that hides the reason of a failure too
+hdiutil create -volname "121GW Companion" -srcfolder "$stage" -ov -format UDZO "$out"
 echo "make_dmg: $out"
