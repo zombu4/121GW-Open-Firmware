@@ -280,13 +280,82 @@ class CardCommands(AppCase):
         st = self.card_op({'card_delete': {'name': 'LOG0001.CSV'}})                       # the object form
         self.assertNotIn('LOG0001.CSV', [f['name'] for f in st['files']])
         folder = os.path.join(self.tmp, 'sync')
-        st = self.card_op({'card_sync': True, 'folder': folder})
+        st = self.card_op({'card_sync': True, 'folder': folder, 'tag': 't1'})
         self.assertEqual((st['sync']['folder'], st['sync']['copied']), (folder, 4))
+        self.assertEqual(st['sync']['tags'], ['t1'])
         self.assertTrue(st['sync']['last'])
         st = self.card_op({'card_sync': True})                                            # the folder is remembered
         self.assertEqual(st['sync']['copied'], 0)
         with open(app_mod.config_path()) as f:
             self.assertEqual(json.load(f)['card_sync_folder'], folder)
+        # a folder chosen in the settings while a sync to another folder copies stays the setting
+        from unittest import mock
+        from meter121 import card as card_mod
+        chosen, other, real = os.path.join(self.tmp, 'chosen'), os.path.join(self.tmp, 'other'), card_mod.Card.sync
+
+        def sync(card, dest, progress=None):
+            self.app.set_pref('card_sync_folder', chosen)
+            return real(card, dest, progress)
+        with mock.patch.object(card_mod.Card, 'sync', sync):
+            self.card_op({'card_sync': True, 'folder': other})
+        self.assertEqual(self.app.prefs()['card_sync_folder'], chosen)
+        with open(app_mod.config_path()) as f:
+            self.assertEqual(json.load(f)['card_sync_folder'], chosen)
+        # a reset during a copy, with no folder stored before it, stays a reset
+        self.app.reset_prefs()
+
+        def sync_reset(card, dest, progress=None):
+            self.app.reset_prefs()
+            return real(card, dest, progress)
+        with mock.patch.object(card_mod.Card, 'sync', sync_reset):
+            self.card_op({'card_sync': True, 'folder': other})
+        with open(app_mod.config_path()) as f:
+            self.assertNotIn('card_sync_folder', json.load(f))
+        # a refused folder or a failed reset during a copy is no change: the sync's folder is stored
+
+        def sync_refused(card, dest, progress=None):
+            with self.assertRaises(ValueError):
+                self.app.set_pref('card_sync_folder', '  ')
+            with mock.patch.object(app_mod, 'save_settings', side_effect=OSError('read-only')):
+                with self.assertRaises(OSError):
+                    self.app.reset_prefs()
+            return real(card, dest, progress)
+        with mock.patch.object(card_mod.Card, 'sync', sync_refused):
+            self.card_op({'card_sync': True, 'folder': other})
+        with open(app_mod.config_path()) as f:
+            self.assertEqual(json.load(f)['card_sync_folder'], other)
+        # an untouched sync with no folder set leaves the folder unset: it follows the recordings folder
+        self.app.reset_prefs()
+        st = self.card_op({'card_sync': True})
+        self.assertEqual((st['sync']['folder'], st['sync']['to']), (None, os.path.join(self.app.folder, 'card')))
+        self.app.folder = os.path.join(self.tmp, 'rec2')      # this test app's folder is given on the command line
+        self.assertEqual(self.app.prefs()['card_sync_folder'], os.path.join(self.tmp, 'rec2', 'card'))
+        # a download with no folder goes where a sync goes: the set card folder
+        self.app.set_pref('card_sync_folder', chosen)
+        st = self.card_op({'card_download': True, 'name': 'LOG0002.CSV'})
+        self.assertEqual(st['result'], os.path.join(chosen, 'LOG0002.CSV'))
+
+    def test_clock_sync_after_a_reset_meanwhile_stores_nothing(self):
+        # a sync with its own server, the settings reset during it, does not store that server
+        from unittest import mock
+        self.app.link.state = 'connected'
+
+        def ntp(server):
+            self.app.reset_prefs()
+            return time.time(), 0.0, 0.01
+
+        def send(frame):
+            self.app._clock_echo = frame
+        with mock.patch.object(app_mod.clock, 'ntp_time', side_effect=ntp), \
+                mock.patch.object(self.app.link, 'send', side_effect=send):
+            self.app.sync_time('time.example.org')
+        self.assertEqual(self.app.prefs()['ntp_server'], app_mod.clock.DEFAULT_SERVER)
+        with open(app_mod.config_path()) as f:
+            self.assertNotIn('ntp_server', json.load(f))
+        with mock.patch.object(app_mod.clock, 'ntp_time', return_value=(time.time(), 0.0, 0.01)), \
+                mock.patch.object(self.app.link, 'send', side_effect=send):
+            self.app.sync_time('time.example.org')       # no change meanwhile: the given server is stored
+        self.assertEqual(self.app.prefs()['ntp_server'], 'time.example.org')
 
     def test_protected_delete_is_refused_before_any_packet(self):
         self.go_desk()
@@ -311,7 +380,8 @@ class CardCommands(AppCase):
         self.go_desk()
         for cmd in ({'card_download': True, 'name': '../x', 'dest': ''}, {'card_download': True, 'name': 5},
                     {'card_download': True, 'name': 'a', 'dest': 5}, {'card_sync': True, 'folder': ['x']},
-                    {'card_delete': True}):
+                    {'card_delete': True}, {'card_download': True, 'name': 'LOG0002.CSV', 'dest': '  '},
+                    {'card_sync': True, 'tag': 5}, {'card_sync': True, 'folder': ''}):                 # an empty folder is refused
             with self.assertRaises((RuntimeError, ValueError), msg=str(cmd)):
                 self.app.command(cmd)
 
@@ -691,6 +761,140 @@ class Prefs(AppCase):
         with open(app_mod.config_path(), 'w') as f:
             json.dump({'digits': 'xyz'}, f)
         self.assertEqual(app_mod.Companion(os.path.join(self.tmp, 'docs')).prefs()['digits'], 'lcd')
+
+    def test_reading_color_values(self):
+        # GitHub issue 57: one reading colour per theme, 'auto' unless chosen; reset brings 'auto' back
+        keys = ('reading_color_dark', 'reading_color_light')
+        self.assertEqual(app_mod.READING_COLOR_KEYS, keys)
+        presets = {'reading_color_dark': ('#ffcc00', '#ff9f1c', '#ff6a00', '#ff3b30', '#ff4fa3', '#a66bff', '#3d8bff',
+                                          '#22d3ee', '#34d399', '#f2f2f2'),
+                   'reading_color_light': ('#7a5800', '#8a4b00', '#a33c00', '#b0201a', '#a3175f', '#5b2bb5', '#0b4f9c',
+                                           '#0e6a7a', '#0b6b2e', '#15171a')}
+        for key in keys:
+            with self.subTest(key=key):
+                self.assertEqual(self.app.state()['prefs'][key], 'auto')
+                for v in presets[key] + ('auto',):
+                    self.assertEqual(self.set(key, v)['prefs'][key], v)
+                    self.assertEqual(app_mod.Companion(os.path.join(self.tmp, 'docs')).prefs()[key], v)
+                self.assertEqual(self.set(key, '#AbCDeF')['prefs'][key], '#abcdef')
+                for bad in ('#abc', 'abcdef', 'red', '#abcdef\n', 'AUTO', 5, None):
+                    with self.assertRaises(ValueError):
+                        self.set(key, bad)
+                self.assertEqual(self.app.prefs()[key], '#abcdef')     # the refused values are not stored
+        got = self.app.command({'prefs_reset': True})['prefs']
+        self.assertEqual([got[k] for k in keys], ['auto', 'auto'])
+
+    def test_reading_color_from_a_hand_edited_file_is_auto(self):
+        os.makedirs(os.path.dirname(app_mod.config_path()), exist_ok=True)
+        with open(app_mod.config_path(), 'w') as f:
+            json.dump({'reading_color_dark': 'red', 'reading_color_light': 5}, f)
+        c = app_mod.Companion(os.path.join(self.tmp, 'docs'))
+        got = c.prefs()
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('auto', 'auto'))
+        c.set_pref('digits', 'plain')                         # the next save writes the cleaned values, not the bad ones
+        with open(app_mod.config_path()) as f:
+            saved = json.load(f)
+        self.assertEqual((saved['reading_color_dark'], saved['reading_color_light']), ('auto', 'auto'))
+        with open(app_mod.config_path(), 'w') as f:
+            json.dump({'reading_color_dark': '#AbCdEf'}, f)
+        app_mod.Companion(os.path.join(self.tmp, 'docs')).set_pref('digits', 'lcd')
+        with open(app_mod.config_path()) as f:
+            self.assertEqual(json.load(f)['reading_color_dark'], '#abcdef')
+
+    def test_reading_color_pair_is_one_write(self):
+        # a preset or Auto sets both themes at once
+        got = self.set('reading_color', {'dark': '#3D8BFF', 'light': '#0b4f9c'})['prefs']
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('#3d8bff', '#0b4f9c'))
+        with open(app_mod.config_path()) as f:
+            saved = json.load(f)
+        self.assertEqual((saved['reading_color_dark'], saved['reading_color_light']), ('#3d8bff', '#0b4f9c'))
+        for bad in ({'dark': '#3d8bff'}, {'dark': '#3d8bff', 'light': 'red'}, {'dark': 'auto', 'light': 'auto', 'x': 1},
+                    ['#3d8bff', '#0b4f9c'], 'auto', None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.set('reading_color', bad)
+        got = self.app.prefs()                                # a refused pair changes neither theme
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('#3d8bff', '#0b4f9c'))
+        self.assertNotIn('reading_color', got)
+        got = self.set('reading_color', {'dark': 'auto', 'light': 'auto'})['prefs']
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('auto', 'auto'))
+
+    def test_reading_color_failed_write_changes_nothing(self):
+        # a write that fails leaves the colours in use as they were
+        from unittest import mock
+        with mock.patch.object(app_mod, 'save_settings', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                self.app.set_pref('reading_color', {'dark': '#3d8bff', 'light': '#0b4f9c'})
+            with self.assertRaises(OSError):
+                self.app.set_pref('reading_color_dark', '#123456')
+        got = self.app.prefs()
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('auto', 'auto'))
+
+    def test_overlapping_setting_changes_are_both_stored(self):
+        # a second change during a slow write must not write the older copy over it
+        from unittest import mock
+        real, started = app_mod.save_settings, threading.Event()
+
+        def slow(d):
+            if d.get('reading_color_dark') == '#3d8bff' and not started.is_set():
+                started.set()
+                time.sleep(0.3)
+            real(d)
+        with mock.patch.object(app_mod, 'save_settings', side_effect=slow):
+            t = threading.Thread(target=self.app.set_pref, args=('reading_color', {'dark': '#3d8bff', 'light': '#0b4f9c'}))
+            t.start()
+            started.wait(2)
+            self.app.set_pref('digits', 'plain')
+            t.join(5)
+        got = app_mod.Companion(os.path.join(self.tmp, 'docs')).prefs()
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light'], got['digits']), ('#3d8bff', '#0b4f9c', 'plain'))
+
+    def test_reset_keeps_a_meter_value_read_meanwhile(self):
+        # the meter's logging values, kept across a reset, read while the reset writes
+        from unittest import mock
+        real, started = app_mod.save_settings, threading.Event()
+
+        def slow(d):
+            if not started.is_set():
+                started.set()
+                time.sleep(0.3)
+            real(d)
+        with mock.patch.object(app_mod, 'save_settings', side_effect=slow):
+            t = threading.Thread(target=self.app.reset_prefs)
+            t.start()
+            started.wait(2)
+            self.app._remember_log(5, 7)
+            t.join(5)
+        self.assertEqual(self.app._log_mem(), {'interval': 5, 'change': 7})
+        with open(app_mod.config_path()) as f:
+            self.assertEqual(json.load(f)['log_from_meter'], {'interval': 5, 'change': 7})
+
+    def test_failed_write_applies_nothing(self):
+        # a folder, the time server or a reset take effect only once stored
+        from unittest import mock
+        self.set('reading_color', {'dark': '#3d8bff', 'light': '#0b4f9c'})
+        folder, server = self.app.prefs()['card_sync_folder'], self.app.prefs()['ntp_server']
+        with mock.patch.object(app_mod, 'save_settings', side_effect=OSError('read-only')):
+            with self.assertRaises(OSError):
+                self.app.set_pref('card_sync_folder', os.path.join(self.tmp, 'elsewhere'))
+            with self.assertRaises(OSError):
+                self.app.set_pref('ntp_server', 'time.example.org')
+            with self.assertRaises(OSError):
+                self.app.reset_prefs()
+        during = []                                           # the options a reading meets during the write
+
+        def write(d):
+            during.append(self.app.derived.options()['pt_type'])
+            raise OSError('read-only')
+        with mock.patch.object(app_mod, 'save_settings', side_effect=write):
+            with self.assertRaises(OSError):
+                self.app.command({'set_derived': {'pt_type': 'Pt100'}})
+        self.assertEqual((during, self.app.derived.options()['pt_type']), ([None], None))
+        got = self.app.prefs()
+        self.assertEqual((got['card_sync_folder'], got['ntp_server']), (folder, server))
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('#3d8bff', '#0b4f9c'))
+        self.app.set_pref('digits', 'plain')                  # the next save still holds the colours
+        got = app_mod.Companion(os.path.join(self.tmp, 'docs')).prefs()
+        self.assertEqual((got['reading_color_dark'], got['reading_color_light']), ('#3d8bff', '#0b4f9c'))
 
     def test_recordings_folder(self):
         with self.assertRaises(ValueError):                   # --folder given: the setting cannot override it

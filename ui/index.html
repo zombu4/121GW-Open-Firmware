@@ -205,6 +205,13 @@ svg.subdig { height: 36px; width: auto; display: block; }
 svg .on { fill: var(--seg); } svg .off { fill: var(--seg-off); }
 svg.digits.blank .on { opacity: .3; }                  /* no reading: the dashes dim */
 svg.digits.ol .on { opacity: .8; }
+/* SETTINGS "Reading colour": the swatches are the choices of a segmented tray; the preview is a piece of the LCD panel */
+.seg button.sw { width: 30px; padding: 0; }
+.sw i { display: block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-2); }
+input[type=color] { width: 44px; padding: 3px; cursor: pointer; flex: none; }
+#p-color-hex { width: 96px; }
+.swpanel { display: inline-flex; padding: 6px 12px; border-radius: 8px; background: linear-gradient(180deg, var(--lcd-hi), var(--lcd) 60%); box-shadow: var(--lcd-edge); }
+.swpanel svg { filter: drop-shadow(var(--lcd-glow)); }
 /* ---- LIVE: the meter's keys */
 .keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 0 14px 14px; }
 .keys button { height: 44px; padding: 0 4px; border-radius: 10px; background: var(--panel-2); box-shadow: 0 1px 0 var(--line-2); flex-direction: column; gap: 3px;
@@ -628,6 +635,9 @@ footer .r { color: var(--ink-3); white-space: nowrap; }
         <span class="seg" id="p-theme"><button data-v="dark">Dark</button><button data-v="light">Light</button><button data-v="system">System</button></span>
         <div class="lbl">Reading</div><div class="hint">LCD draws the meter's segments; Plain uses a font with even spacing.</div>
         <span class="seg" id="p-digits"><button data-v="lcd">LCD</button><button data-v="plain">Plain</button><button data-v="plain0">Plain, slashed 0</button></span>
+        <div class="lbl">Reading colour</div><div class="hint">The colour of the LCD panel. A preset sets the dark and the light theme; your own colour only the theme shown now.</div>
+        <span class="seg" id="p-color"><button data-v="auto">Auto</button></span>
+        <div class="row" style="margin-top:8px"><input type="color" id="p-color-pick" aria-label="own reading colour"><input id="p-color-hex" class="num" maxlength="7" spellcheck="false" aria-label="reading colour as #rrggbb"><span class="swpanel"><svg class="subdig" id="p-color-show" role="img" aria-label="preview 8.8"></svg></span><span class="warn" id="p-color-low" hidden>low contrast</span></div>
       </div></div>
       <div class="card"><div class="eng">Updates</div><div class="body">
         <div class="lbl">Look for new firmware and bootloader releases</div>
@@ -759,6 +769,14 @@ const api = async cmd => {
 const setText = (el, s) => { s = String(s); if (el.textContent !== s) el.textContent = s; };
 let devSig = '';
 const send = (name, params, nested) => api(nested ? {[name]: params} : Object.assign({[name]: true}, params || {}));
+// every change of the program's settings (prefs_set, prefs_reset, set_derived) goes to the program one after another,
+// in the order it was made: a reset never overtakes a change made before it, nor a change made after it
+let prefQueue = Promise.resolve();
+function prefSend(name, params, nested) {
+  const p = prefQueue.then(() => send(name, params, nested));
+  prefQueue = p.catch(() => {});
+  return p;
+}
 const say = (text, bad) => {
   const m = $('msg'); m.className = bad ? 'bad' : '';
   m.replaceChildren(...(bad ? [h('span', {class: 'warn'}, 'Fault')] : []), String(text));
@@ -838,7 +856,7 @@ function setDigits(pref) {                               // true when the style 
   return true;
 }
 // A plain figure is as tall as an LCD digit (y 0..100) and centred where segPoly's cell is (56 wide); a glyph with more ink
-// width than that is condensed to it, so that it stays clear of the decimal point (x 58..67) and of the colon (x 60..70).
+// width than that is condensed to it, so that it stays clear of the decimal point (x 58..70) and of the colon (x 60..70).
 const PLAIN_W = 56, PLAIN_H = 100, PLAIN_WEIGHT = 400;
 let plainFont = null;
 function plainMetrics() {                                // the font size at which the ink of "8" is PLAIN_H tall (measured once)
@@ -879,7 +897,7 @@ function plainDraw(svg, cells, sign, neg, slashed) {     // the cells of lcdDraw
       s += `<text x="${x + PLAIN_W / 2}" y="${PLAIN_H}" text-anchor="middle" class="on"${fit}></text>`;
       chars.push(cell.c);
     }
-    if (cell.dp) s += `<rect x="${x + 58}" y="90" width="9" height="9" class="on"/>`;
+    if (cell.dp) s += `<rect x="${x + 58}" y="87" width="12" height="12" class="on"/>`;
     if (cell.col) s += `<rect x="${x + 61}" y="28" width="8" height="8" class="on"/><rect x="${x + 61}" y="64" width="8" height="8" class="on"/>`;   // upright, as the plain digits
   });
   const w = sx + cells.length * pitch;                   // the slashed zero (52 wide) stays inside its cell (56)
@@ -921,7 +939,7 @@ function lcdDraw(svg, text, ndig, sign) {               // text right-aligned in
   cells.forEach((cell, i) => {
     const x = sx + i * pitch, on = segOf(cell.c);
     for (const sg of 'abcdefg') s += `<polygon points="${segPoly(sg, x)}" class="${on.includes(sg) ? 'on' : 'off'}"/>`;
-    s += `<rect x="${x + 58}" y="90" width="9" height="9" class="${cell.dp ? 'on' : 'off'}"/>`;
+    s += `<rect x="${x + 58}" y="87" width="12" height="12" class="${cell.dp ? 'on' : 'off'}"/>`;
     if (cell.col) s += `<rect x="${x + 62}" y="28" width="8" height="8" class="on"/><rect x="${x + 60}" y="64" width="8" height="8" class="on"/>`;
   });
   const w = sx + cells.length * pitch;
@@ -968,7 +986,7 @@ function drawReading(r, now) {
 
 // ---------------------------------------------------------------- LIVE: derived values and limit test
 // the choice made here goes to the program (set_derived); the shown values come back in state.derived
-const setDerived = patch => send('set_derived', patch, true).catch(fail);
+const setDerived = patch => prefSend('set_derived', patch, true).catch(fail);
 $('s-loop').onclick = e => { const b = e.target.closest('button'); if (b) setDerived({loop_range: b.dataset.v}); };
 $('s-pt').onclick = e => { const b = e.target.closest('button'); if (b) setDerived({pt_type: b.dataset.v}); };
 for (const id of ['lim-lo', 'lim-hi']) {
@@ -1062,12 +1080,23 @@ function applyTheme(pref) {                              // true when the colour
   themeShown = shown;
   const root = document.documentElement;
   root.dataset.theme = shown;
+  applyReadingColor();                                  // each theme has its own
   const css = getComputedStyle(root), v = n => css.getPropertyValue(n).trim();
   PAL = {rule: v('--rule'), ruleHi: v('--rule-hi'), ink: v('--ink'), dim: v('--dim'), acc: v('--acc'), bg: v('--bg'),
          scan: v('--scan'), env: v('--env'), trace: v('--trace')};
   return true;
 }
 try { applyTheme(localStorage.getItem('theme') || 'system'); } catch (e) { applyTheme('system'); }   // default: the system's choice
+// SETTINGS "Reading colour" (the settings "reading_color_dark" / "reading_color_light", GitHub issue 57): the LCD panel's
+// variables set on <html> for the theme shown now; 'auto' removes them, so the theme's own apply.
+function applyReadingColor() {
+  const v = state && state.prefs && state.prefs['reading_color_' + themeShown], st = document.documentElement.style;
+  if (!/^#[0-9a-f]{6}$/i.test(v)) { ['--seg', '--seg-off', '--lcd-glow'].forEach(n => st.removeProperty(n)); return; }
+  const rgb = [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)).join(', '), light = themeShown === 'light';
+  st.setProperty('--seg', v);
+  st.setProperty('--seg-off', `rgba(${rgb}, ${light ? .035 : .06})`);
+  st.setProperty('--lcd-glow', light ? 'none' : `0 0 16px rgba(${rgb}, .18)`);
+}
 function setTheme(pref) {                                // the setting arrived (state, or the answer to a change)
   const was = themePref;
   const changed = applyTheme(pref);
@@ -1241,7 +1270,7 @@ function logField(id, key, lo, hi) {                     // a whole number lo..h
   el.onchange = () => {
     const t = el.value.trim();
     if (!/^\d+$/.test(t) || +t < lo || +t > hi) return say('log trigger: a whole number ' + lo + ' to ' + hi, true);
-    send('prefs_set', {key, value: +t}, true).then(() => { el.dataset.edited = ''; say('saved'); }).catch(fail);
+    prefSend('prefs_set', {key, value: +t}, true).then(() => { el.dataset.edited = ''; say('saved'); }).catch(fail);
   };
 }
 logField('lt-int', 'log_interval', 0, 999); logField('lt-chg', 'log_change', 1, 255);
@@ -1269,11 +1298,24 @@ document.querySelectorAll('th.sort').forEach(th => th.onclick = () => {
 });
 $('c-refresh').onclick = () => { cardSig = ''; send('card_refresh').catch(fail); };
 $('c-leave').onclick = () => send('leave_ld').catch(fail);        // the meter leaves Ld-bt (F-1.17 on)
-$('c-folder').oninput = () => $('c-folder').dataset.edited = '1';
+// The Card folder field. Typed text is marked (dataset.edited), stays, and is what Sync and Download send. Text not typed
+// is never sent: the field then only shows the folder the program uses. The mark goes only when the program reports the
+// very sync that carried this text as done (by the tag made for it) and nothing was typed since.
+let cardTags = [];                                          // the tags of the Syncs that sent the text as it stands now
+$('c-folder').oninput = () => { $('c-folder').dataset.edited = '1'; cardTags = []; };
+// the folder the program syncs to: the set one, else "card" inside the recordings folder, as the program joins it
+// (Companion.prefs, os.path.join): the page builds no path itself
+const cardDefault = () => (state && state.prefs && state.prefs.card_sync_folder) || '';
 $('c-sync').onclick = () => {
-  const folder = $('c-folder').value.trim();
-  if (!folder) return say('Sync: type the folder on this computer first', true);
-  send('card_sync', {folder}).catch(fail);
+  const el = $('c-folder'), folder = el.value.trim();
+  if (el.dataset.edited && !folder) return say('Sync: type the folder on this computer first', true);
+  // an edited folder is sent and becomes the setting; an untouched field sends none, so the program takes the folder
+  // set at the moment the sync starts, not the one this page showed before its last state. In the
+  // settings queue: it starts after any earlier settings change
+  if (!el.dataset.edited) return prefSend('card_sync', {}).catch(fail);
+  const tag = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  cardTags.push(tag);                                       // before it is sent: the answer can get lost
+  prefSend('card_sync', {folder, tag}).catch(fail);
 };
 const askDelete = name => {
   $('cf-name').textContent = name; $('cf-input').value = ''; $('cf-ok').disabled = true; $('confirm').classList.add('show'); $('cf-input').focus();
@@ -1343,9 +1385,16 @@ function drawCard(C, now) {
   $('pg-bytes').textContent = C.busy ? (pr.done !== null && pr.total ? `${grp(pr.done)} / ${grp(pr.total)} B  ·  ${(pr.f * 100).toFixed(0)} %` : (pr.f * 100).toFixed(0) + ' %') : '—';
   $('pg-rate').textContent = C.busy && pr.rate !== null ? bytesH(pr.rate) + '/s' : '—';
   const sy = C.sync || {};
-  $('sy-info').textContent = 'SYNC FOLDER ' + (sy.folder || '—');
+  $('sy-info').textContent = 'SYNC FOLDER ' + (sy.folder || cardDefault() || '—');
   $('sy-last').textContent = 'LAST ' + nz(sy.last) + '  ·  COPIED ' + nz(sy.copied);
-  const ef = $('c-folder'); if (document.activeElement !== ef && !ef.dataset.edited) ef.value = sy.folder || (state && state.folder) || '';
+  const ef = $('c-folder');
+  if (cardTags.some(t => (sy.tags || []).includes(t))) {    // a sync that carried this text ended well
+    ef.dataset.edited = '';
+    cardTags = [];
+  }
+  const shown = sy.folder || cardDefault();                 // also with the focus in the field: it never shows another one
+  if (ef.dataset.edited) ef.dataset.shown = '';
+  else if (ef.dataset.shown !== shown) { ef.value = shown; ef.dataset.shown = shown; }
   const note = C.error ? ['Fault', C.error] : C.locked_reason && !C.busy ? ['Locked', C.locked_reason] : [null, C.result && !C.busy ? C.result : ''];
   $('c-err').hidden = !note[0]; $('c-err').textContent = note[0] || ''; $('c-errtext').textContent = note[1];
   for (const id of ['c-refresh', 'c-sync', 'c-format']) $(id).disabled = !!C.busy;
@@ -1362,7 +1411,7 @@ function drawCard(C, now) {
     const prot = !!(f.protected || f.locked || f.readonly) || PROTECTED.includes(String(f.name).toLowerCase());
     return h('tr', {}, h('td', {}, f.name), h('td', {class: 'r'}, grp(f.size)), h('td', {}, nz(f.date) + '  ' + nz(f.time)),
       h('td', {class: 'act'},
-        h('button', {class: 'sm', disabled: !!C.busy, onclick: () => { dlName = f.name; send('card_download', {name: f.name, dest: $('c-folder').value.trim()}).catch(fail); }}, 'Download'), ' ',
+        h('button', {class: 'sm', disabled: !!C.busy, onclick: () => { if ($('c-folder').dataset.edited && !$('c-folder').value.trim()) return say('Download: type the folder on this computer first', true); dlName = f.name; prefSend('card_download', $('c-folder').dataset.edited ? {name: f.name, dest: $('c-folder').value.trim()} : {name: f.name}).catch(fail); }}, 'Download'), ' ',
         prot ? h('span', {class: 'warn'}, 'Locked') : h('button', {class: 'sm', disabled: !!C.busy, onclick: () => askDelete(f.name)}, 'Delete')));
   }));
 }
@@ -1812,11 +1861,11 @@ $('devs').onclick = async e => { const a = e.target.closest('button'); if (!a) r
 
 // ---------------------------------------------------------------- the render pass and the poll loop
 // ---------------------------------------------------------------- SETTINGS: the program's own settings
-const setPref = (key, value) => send('prefs_set', {key, value}, true).then(() => say('saved')).catch(fail);
+const setPref = (key, value) => prefSend('prefs_set', {key, value}, true).then(() => say('saved')).catch(fail);
 function prefText(id, key) {                            // a text setting: the field shows the setting until edited
   const el = $(id);
   el.oninput = () => el.dataset.edited = '1';
-  $(id + '-save').onclick = () => send('prefs_set', {key, value: el.value}, true)
+  $(id + '-save').onclick = () => prefSend('prefs_set', {key, value: el.value}, true)
     .then(() => { el.dataset.edited = ''; say('saved'); }).catch(fail);   // refused: the typed text stays for a correction
   el.onkeydown = e => { if (e.key === 'Enter') $(id + '-save').click(); };
 }
@@ -1824,16 +1873,70 @@ prefText('p-folder', 'recordings_folder'); prefText('p-sync', 'card_sync_folder'
 $('p-csv').onclick = e => { const b = e.target.closest('button'); if (b) setPref('csv_format', b.dataset.v); };
 $('p-theme').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  send('prefs_set', {key: 'theme', value: b.dataset.v}, true).then(j => {
+  prefSend('prefs_set', {key: 'theme', value: b.dataset.v}, true).then(j => {
     if (state) state.prefs = j.prefs;                  // render() reads the state: the old one would switch straight back
     if (setTheme(j.prefs.theme)) render(); say('saved'); }).catch(fail);
 };
 $('p-digits').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  send('prefs_set', {key: 'digits', value: b.dataset.v}, true).then(j => {
+  prefSend('prefs_set', {key: 'digits', value: b.dataset.v}, true).then(j => {
     if (state) state.prefs = j.prefs;
     if (setDigits(j.prefs.digits)) render(); say('saved'); }).catch(fail);
 };
+// Reading colour: the presets as [name, dark theme, light theme], each at least 4.5:1 on that theme's panel
+const SWATCHES = [['Yellow', '#ffcc00', '#7a5800'], ['Amber', '#ff9f1c', '#8a4b00'], ['Orange', '#ff6a00', '#a33c00'],
+  ['Red', '#ff3b30', '#b0201a'], ['Pink', '#ff4fa3', '#a3175f'], ['Violet', '#a66bff', '#5b2bb5'], ['Blue', '#3d8bff', '#0b4f9c'],
+  ['Cyan', '#22d3ee', '#0e6a7a'], ['Green', '#34d399', '#0b6b2e'], ['White / black', '#f2f2f2', '#15171a']];
+$('p-color').insertAdjacentHTML('beforeend', SWATCHES.map(([n]) => `<button class="sw" data-v="${n}" title="${n}" aria-label="${n}"><i></i></button>`).join(''));
+// colour changes go to the program one after another, in the order they were made: a preset clicked while an own colour
+// is still being typed is stored after that colour, not before it
+const colorSend = value => prefSend('prefs_set', value, true);
+function colorSaved(j) {
+  if (state) state.prefs = j.prefs;                    // render() reads the state
+  render(); say('saved');
+}
+function colorFailed(e) {                                // the controls show the stored colour again
+  delete $('p-color-pick').dataset.set; $('p-color-hex').blur(); render(); fail(e);
+}
+$('p-color').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const p = SWATCHES.find(s => s[0] === b.dataset.v) || ['Auto', 'auto', 'auto'];
+  $('p-color-hex').blur();                               // the field shows the new colour
+  // a preset or Auto sets both themes in one write, so no half pair can be stored
+  colorSend({key: 'reading_color', value: {dark: p[1], light: p[2]}}).then(colorSaved).catch(colorFailed);
+};
+// an own colour belongs to the theme shown when its edit began; if the theme changed meanwhile, the edit is dropped
+for (const id of ['p-color-pick', 'p-color-hex']) {
+  // the edit begins: the field when it takes the focus (a click inside it later keeps the theme), the picker when it opens
+  if (id === 'p-color-hex') $(id).onfocus = () => { $(id).dataset.theme = themeShown; };
+  else $(id).onclick = () => { $(id).dataset.theme = themeShown; };
+  $(id).oninput = () => { if (!$(id).dataset.theme) $(id).dataset.theme = themeShown; };
+  $(id).onchange = () => {                               // on 'change', not while the picker is dragged or the text typed
+    const theme = $(id).dataset.theme || themeShown; delete $(id).dataset.theme;
+    if (theme !== themeShown) { colorFailed('the theme changed while the colour was edited: not saved'); return; }
+    colorSend({key: 'reading_color_' + theme, value: $(id).value.trim()}).then(colorSaved).catch(colorFailed);
+  };
+  $(id).onblur = () => { if (id === 'p-color-hex') delete $(id).dataset.theme; };
+}
+function luminance(hex) {                                // WCAG relative luminance of '#rrggbb'
+  const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+function drawReadingColor(P) {
+  const i = themeShown === 'light' ? 2 : 1, cur = P['reading_color_' + themeShown] || 'auto';
+  const p = SWATCHES.find(s => s[i] === cur);
+  seg($('p-color'), cur === 'auto' ? 'auto' : p ? p[0] : '');
+  $('p-color').querySelectorAll('.sw i').forEach((e, n) => e.style.background = SWATCHES[n][i]);
+  const css = getComputedStyle(document.documentElement), col = css.getPropertyValue('--seg').trim();   // what the panel shows, auto too
+  const pick = $('p-color-pick'), hex = $('p-color-hex');
+  if (pick.dataset.set !== col) pick.value = pick.dataset.set = col;   // only on a new colour: an open picker is left alone
+  if (document.activeElement !== hex && hex.value !== col) hex.value = col;
+  // the panel is a gradient from --lcd-hi to --lcd: the lower of the two contrasts counts
+  $('p-color-low').hidden = Math.min(contrast(col, css.getPropertyValue('--lcd').trim()),
+                                     contrast(col, css.getPropertyValue('--lcd-hi').trim())) >= 3;
+  lcdDraw($('p-color-show'), '8.8', 2, false);
+}
 $('p-upd').onclick = e => { const b = e.target.closest('button'); if (b) setPref('update_check', b.dataset.v); };
 $('p-clock').onclick = e => { const b = e.target.closest('button'); if (b) setPref('clock_on_connect', b.dataset.v === 'on'); };
 $('p-diag').onclick = e => { const b = e.target.closest('button'); if (b) setPref('diag_log', b.dataset.v === 'on'); };
@@ -1844,7 +1947,7 @@ $('pc-cancel').onclick = () => $('pconfirm').classList.remove('show');
 $('pc-ok').onclick = () => {
   $('pconfirm').classList.remove('show');
   ['p-folder', 'p-sync', 'p-ntp', 'lt-int', 'lt-chg'].forEach(id => $(id).dataset.edited = '');
-  send('prefs_reset').then(() => say('settings reset')).catch(fail);
+  prefSend('prefs_reset').then(() => say('settings reset')).catch(fail);   // in the queue of all settings changes
 };
 function drawPrefs(P, C, S) {
   if (!P) return;
@@ -1857,6 +1960,7 @@ function drawPrefs(P, C, S) {
   setText($('p-folder-note'), P.folder_forced ? 'given on the command line (--folder): change it there'
     : rec ? 'a recording is running: stop it to change the folder' : '');
   seg($('p-theme'), themePref); seg($('p-digits'), digitsPref); seg($('p-csv'), P.csv_format); seg($('p-upd'), P.update_check);
+  drawReadingColor(P);
   seg($('p-clock'), P.clock_on_connect ? 'on' : 'off'); seg($('p-diag'), P.diag_log ? 'on' : 'off');
   seg($('p-xdiag'), P.ext_diag ? 'on' : 'off'); seg($('p-offw'), P.offline_window === false ? 'off' : 'on');
   setText($('p-xdiag-note'), P.ext_diag_note || '');
@@ -1871,7 +1975,7 @@ function render() {
   if (!state) return;
   const bs = [...document.querySelectorAll('.band.show')].map(e => e.id).join();
   if (bs !== bandSig) { bandSig = bs; requestAnimationFrame(fitZoom); }   // a notice came or went: the height changed
-  if (state.prefs) { setTheme(state.prefs.theme); setDigits(state.prefs.digits); }   // before the reading is drawn
+  if (state.prefs) { setTheme(state.prefs.theme); setDigits(state.prefs.digits); applyReadingColor(); }   // before the reading is drawn
   drawClockTest(state.clocktest);                      // on every view: the done notice comes wherever the user is
   const L = state.link || {state: 'idle'}, S = state.session || {stats: {}, trend: []}, M = state.meter || {};
   const U = state.update || {state: 'none'};

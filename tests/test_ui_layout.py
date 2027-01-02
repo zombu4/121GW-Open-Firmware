@@ -300,6 +300,111 @@ class PageLayout(unittest.TestCase):
         self.assertEqual(errors, [])
         page.close()
 
+    def test_reading_color_and_point(self):
+        # GitHub issue 57: the reading's colour per theme (the LCD panel's CSS variables) and the bigger decimal point
+        self.items = []
+        st = self.app.state()
+        st['link'] = dict(st['link'], state='connected')
+        st['session'] = dict(st['session'], last={'t': st['now'], 'text': '1.234', 'value': 1.0, 'overload': False,
+                                                  'mode_name': 'DC V', 'unit': 'V', 'sub_label': '', 'sub_text': '',
+                                                  'sub_unit': '', 'symbols': [], 'bar': {'shown': False, 'lit': 0}})
+        box = {}
+
+        def put(**prefs):
+            st['prefs'] = dict(st['prefs'], **prefs)
+            box['body'] = json.dumps(st, default=str)
+
+        put(theme='dark', digits='lcd', reading_color_dark='#3d8bff', reading_color_light='#0b4f9c')
+        page = self.browser.new_page(viewport={'width': 1180, 'height': 732})
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.route(re.compile(r'/state(\?|$)'), lambda r: r.fulfill(status=200, content_type='application/json', body=box['body']))
+        page.goto(self.base + '/')
+        page.wait_for_selector('#v-live.on')
+        page.wait_for_timeout(800)
+
+        points = """() => [...document.querySelectorAll('#digits rect[width="12"]')].map(r =>
+            ['x', 'y', 'width', 'height'].map(a => +r.getAttribute(a)))"""
+        self.assertEqual(page.evaluate(points), [[46 + 72 * i + 58, 87, 12, 12] for i in range(5)])
+        put(digits='plain')
+        page.wait_for_timeout(800)
+        self.assertEqual(page.evaluate(points), [[46 + 72 + 58, 87, 12, 12]])
+
+        root = """() => ['--seg', '--seg-off', '--lcd-glow'].map(n => document.documentElement.style.getPropertyValue(n).trim())"""
+        for theme, colour, alpha, glow in (('dark', '#3d8bff', .06, True), ('light', '#0b4f9c', .035, False),
+                                           ('dark', '#3d8bff', .06, True)):
+            with self.subTest(theme=theme):
+                put(theme=theme)
+                page.wait_for_timeout(800)
+                seg, off, shine = page.evaluate(root)
+                self.assertEqual(seg, colour)
+                self.assertAlmostEqual(float(off.rstrip(')').split(',')[-1]), alpha, places=3)
+                if glow:
+                    self.assertIn('0 0 16px rgba(61, 139, 255', shine)
+                else:
+                    self.assertEqual(shine, 'none')
+        put(reading_color_dark='auto', reading_color_light='auto')
+        page.wait_for_timeout(800)
+        self.assertEqual(page.evaluate(root), ['', '', ''])
+
+        look = """() => ({on: [...document.querySelectorAll('#p-color button.on')].map(b => b.dataset.v),
+            hex: document.getElementById('p-color-hex').value, pick: document.getElementById('p-color-pick').value,
+            low: !document.getElementById('p-color-low').hidden})"""
+        page.click('nav button[data-v=prefs]')
+        for prefs, on, hexv, low in (({'theme': 'dark'}, ['auto'], '#f0b93a', False),
+                                     ({'reading_color_dark': '#ff3b30'}, ['Red'], '#ff3b30', False),
+                                     ({'reading_color_dark': '#202020'}, [], '#202020', True),
+                                     ({'theme': 'light'}, ['auto'], '#15171a', False)):
+            with self.subTest(prefs=prefs):
+                put(**prefs)
+                page.wait_for_timeout(800)
+                self.assertEqual(page.evaluate(look), {'on': on, 'hex': hexv, 'pick': hexv, 'low': low})
+
+        posts = []
+
+        def api(r):                                          # the program: stores what is set, answers with the prefs
+            c = json.loads(r.request.post_data)
+            k, v = c.get('prefs_set', {}).get('key'), c.get('prefs_set', {}).get('value')
+            if k == 'reading_color':
+                put(reading_color_dark=v['dark'], reading_color_light=v['light'])
+            elif k:
+                put(**{k: v})
+            posts.append(c.get('prefs_set'))
+            r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'prefs': st['prefs']}, default=str))
+        page.route(re.compile(r'/api$'), api)
+        seg = "() => document.documentElement.style.getPropertyValue('--seg').trim()"
+        page.click('#p-color button[data-v=Blue]')           # a preset: both themes in one write (light shown now)
+        page.wait_for_timeout(500)
+        self.assertEqual(page.evaluate(seg), '#0b4f9c')
+        page.fill('#p-color-hex', '#123456')                 # an own colour: the theme shown now only
+        page.press('#p-color-hex', 'Enter')
+        page.wait_for_timeout(500)
+        self.assertEqual(page.evaluate(seg), '#123456')
+        self.assertEqual(posts, [{'key': 'reading_color', 'value': {'dark': '#3d8bff', 'light': '#0b4f9c'}},
+                                 {'key': 'reading_color_light', 'value': '#123456'}])
+        # the theme changes while an own colour is typed: the edit is dropped, not stored for the other theme
+        page.focus('#p-color-hex')
+        page.fill('#p-color-hex', '#654321')
+        put(theme='dark')
+        page.wait_for_timeout(800)
+        page.click('#p-color-hex')                           # a click inside the field keeps the theme of the edit
+        page.press('#p-color-hex', 'Enter')
+        page.wait_for_timeout(500)
+        self.assertEqual(len(posts), 2)
+        self.assertEqual((st['prefs']['reading_color_dark'], st['prefs']['reading_color_light']), ('#3d8bff', '#123456'))
+        self.assertEqual(page.evaluate(seg), '#3d8bff')
+        self.assertEqual(page.evaluate("() => document.getElementById('p-color-hex').value"), '#3d8bff')
+        # an own colour still typed when a preset is clicked: stored first, the preset after it
+        page.fill('#p-color-hex', '#abcdef')
+        page.click('#p-color button[data-v=Green]')
+        page.wait_for_timeout(800)
+        self.assertEqual(posts[-2:], [{'key': 'reading_color_dark', 'value': '#abcdef'},
+                                      {'key': 'reading_color', 'value': {'dark': '#34d399', 'light': '#0b6b2e'}}])
+        self.assertEqual((st['prefs']['reading_color_dark'], st['prefs']['reading_color_light']), ('#34d399', '#0b6b2e'))
+        self.assertEqual(page.evaluate(seg), '#34d399')
+        self.assertEqual(errors, [])
+        page.close()
+
     def test_other_views_cut_no_text(self):
         self.items = []
         for size in SIZES:
@@ -312,6 +417,96 @@ class PageLayout(unittest.TestCase):
                         self.assertEqual(page.evaluate(CUT_JS, '#v-' + v), [], v)
                     self.assertEqual(errors, [])
                     page.close()
+
+
+    def test_card_sync_sends_a_folder_only_when_edited(self):
+        # an untouched folder field sends no folder, so the program takes the folder set when the sync
+        # starts and not the one the page showed before its last state; an edited folder is sent
+        st = self.app.state()
+        st['link'] = dict(st['link'], state='connected')
+        st['meter_api'] = True
+        box = {'body': json.dumps(st, default=str)}
+        page = self.browser.new_page(viewport={'width': 1180, 'height': 732})
+        try:
+            errors, posts, tags, lost = [], [], [], []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.route(re.compile(r'/state(\?|$)'), lambda r: r.fulfill(status=200, content_type='application/json', body=box['body']))
+
+            def api(r):
+                c = json.loads(r.request.post_data)
+                if 'card_sync' in c:
+                    tags.append(c.pop('tag', None))
+                    posts.append(c)
+                    if lost:
+                        return r.abort()
+                r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'job': 1}))
+            page.route(re.compile(r'/api$'), api)
+            page.goto(self.base + '/')
+            page.wait_for_selector('#v-live.on')
+            page.click('nav button[data-v=card]')
+            page.wait_for_selector('#v-card.on')
+            page.wait_for_timeout(500)
+            page.click('#c-sync')
+            page.wait_for_timeout(500)
+            page.fill('#c-folder', '/tmp/chosen')
+            page.click('#c-sync')
+            page.wait_for_timeout(500)
+            page.click('#c-sync')                             # still typed and marked: the program has not taken it yet
+            page.wait_for_timeout(500)
+            self.assertEqual(posts, [{'card_sync': True}, {'card_sync': True, 'folder': '/tmp/chosen'},
+                                     {'card_sync': True, 'folder': '/tmp/chosen'}])
+            def program(**sync):                            # the program's next state: set folder, last good sync
+                st['prefs'] = dict(st['prefs'], card_sync_folder=sync['folder'])
+                st['card'] = dict(st['card'], sync=dict(st['card']['sync'], **sync))
+                box['body'] = json.dumps(st, default=str)
+                page.wait_for_timeout(900)
+
+            def sync_click():
+                page.click('#c-sync')
+                page.wait_for_timeout(500)
+                return tags[-1]                             # the tag the page made for this sync
+
+            # a sync to "~/archive" ended well: the program holds it in full, nothing typed is sent any more
+            full = os.path.expanduser('~/archive')
+            page.fill('#c-folder', '~/archive')
+            program(folder=full, tags=[sync_click()])
+            self.assertEqual(page.input_value('#c-folder'), full)
+            sync_click()
+            self.assertEqual(posts[-2:], [{'card_sync': True, 'folder': '~/archive'}, {'card_sync': True}])
+
+            # a folder typed while a sync to another one copies stays when that sync ends
+            page.fill('#c-folder', '/tmp/b')
+            tag = sync_click()
+            page.fill('#c-folder', '/tmp/c')
+            page.click('#sy-info')                          # the field loses the focus
+            program(folder='/tmp/b', tags=[tag])
+            self.assertEqual(page.input_value('#c-folder'), '/tmp/c')
+
+            # the sync to C fails, another folder is saved in Settings: C stays typed and is sent
+            sync_click()
+            page.focus('#c-folder')
+            program(folder='/tmp/d', tags=[])                # the program was restarted, its job numbers too
+            self.assertEqual(page.input_value('#c-folder'), '/tmp/c')
+            tag = sync_click()                              # the retry ends well, then another page syncs to F
+            program(folder='/tmp/f', tags=[tag, 'other'])
+            self.assertEqual(page.input_value('#c-folder'), '/tmp/f')
+            self.assertEqual(posts[-3:], [{'card_sync': True, 'folder': '/tmp/b'}] + [{'card_sync': True, 'folder': '/tmp/c'}] * 2)
+
+            page.focus('#c-folder')                         # not typed in: the field follows the program, focus or not
+            program(folder='/tmp/e')
+            self.assertEqual(page.input_value('#c-folder'), '/tmp/e')
+            # the answer to a sync gets lost, the sync ends well, another folder is saved
+            lost.append(True)
+            page.fill('#c-folder', '/tmp/g')
+            program(folder='/tmp/h', tags=[sync_click()])
+            lost.clear()
+            self.assertEqual(page.input_value('#c-folder'), '/tmp/h')
+            sync_click()
+            self.assertEqual(posts[-2:], [{'card_sync': True, 'folder': '/tmp/g'}, {'card_sync': True}])
+            self.assertEqual(len(set(tags) - {None}), len([x for x in tags if x]))   # no tag twice
+            self.assertEqual(errors, [])
+        finally:
+            page.close()
 
 
 if __name__ == '__main__':

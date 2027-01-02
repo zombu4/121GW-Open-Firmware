@@ -2,6 +2,8 @@
 
 What each release brought, newest first. The release page of a version shows only its own paragraphs.
 
+New in 1.3.19: a new setting chooses the colour of the reading: Settings > Appearance > Reading colour, with Auto (the default, as before: yellow on the dark panel, near-black on the light one), ten colours for both themes, and an own colour for the theme shown now (GitHub issue 57). An own colour is kept for its theme only; Auto and the ten colours set both themes at once, also over an own colour. The setting warns when an own colour has little contrast against the panel. The decimal point is bigger. Settings are saved one after another, in the order they were made, and take effect only once they are stored: two changes at the same moment, a reset during a card or clock sync, or a failed write no longer undo each other. On the Card page a folder is sent only when it was typed; otherwise Sync and Download both use the set card folder (Download used "card" in the recordings folder when it was given none), and an empty folder is refused.
+
 New in 1.3.18: in the styles Plain and "Plain, slashed 0" the colon of the meter's clock stands upright like the digits (in 1.3.17 it leaned as in the LCD style).
 
 New in 1.3.17: a new setting chooses how the reading is drawn: Settings > Appearance > Reading, with LCD (the meter's seven segments, the default), Plain (a font with even spacing, without the faint unlit segments) and Plain, slashed 0 (as Plain, with a slash through every digit 0, never the letter O of OFL or OPEN). It applies to the main reading and the sub display (GitHub issue 55). A change of the colours (dark, light, as the computer) no longer flips back until the meter's next reading.

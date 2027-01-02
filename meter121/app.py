@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -46,12 +47,16 @@ def load_settings():
         return {}
 
 
+_SAVE_LOCK = threading.Lock()                     # one writer of settings.json(.part) at a time: requests run on threads
+
+
 def save_settings(d):
     p = config_path()
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p + '.part', 'w', encoding='utf-8') as f:
-        json.dump(d, f, indent=1)
-    os.replace(p + '.part', p)
+    with _SAVE_LOCK:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + '.part', 'w', encoding='utf-8') as f:
+            json.dump(d, f, indent=1)
+        os.replace(p + '.part', p)
 
 
 DESK_STALE = 4.0                                 # seconds without a status frame before the meter is asked for page Ld
@@ -125,12 +130,22 @@ PREF_DEFAULTS = {'recordings_folder': None,      # None: <Documents>/121GW
                  'log_change': None,             # meter's from the last settings read ('log_from_meter'), else 1 s and 10
                  'theme': 'system',              # the page's colours: 'dark', 'light', or 'system' (follows the system's light/dark choice; default, owner 2026-11-07)
                  'digits': 'lcd',                # the reading's style: 'lcd' seven-segment (default), 'plain' font in fixed cells, 'plain0' as plain with a slashed zero (GitHub issue 55)
+                 'reading_color_dark': 'auto',   # the LCD panel's colour in the dark theme: 'auto' (the theme's own) or '#rrggbb' (GitHub issue 57)
+                 'reading_color_light': 'auto',  # the same in the light theme: one per theme, so that no colour vanishes with a theme change
                  'diag_log': False,              # the COMPANION_LOG=1 diagnosis, from the next start
                  'ext_diag': False,              # the meter counts link errors inside (F-1.15 on) and the report shows them
                  'offline_window': True}         # the window "meter is offline" after OFFLINE_AFTER (issue 23: Josh asked for off)
 UPDATE_CHECKS = ('connect', 'daily', 'never')
 THEMES = ('dark', 'light', 'system')
 DIGITS = ('lcd', 'plain', 'plain0')
+READING_COLOR_KEYS = ('reading_color_dark', 'reading_color_light')
+
+
+def color_value(v):
+    """A reading colour as stored: 'auto' or '#rrggbb' in lower case; None for anything else."""
+    if isinstance(v, str) and (v == 'auto' or re.fullmatch('#[0-9a-fA-F]{6}', v)):
+        return v.lower()
+    return None
 CSV_FORMATS = {'comma': (',', '.'), 'semicolon': (';', ',')}
 
 
@@ -143,6 +158,13 @@ class Companion:
     def __init__(self, folder=None):
         """folder: the recordings folder given on the command line (--folder); it then overrides the setting."""
         self.settings = load_settings()
+        # one change of the settings at a time, from reading the dictionary to publishing the stored result: requests
+        # run on threads (server.py), and a write built from an older copy would undo a newer change
+        self._prefs_lock = threading.RLock()
+        self._pref_changes = collections.Counter()         # per setting: changes and resets so far
+        for k in READING_COLOR_KEYS:                       # a hand-edited value is stored cleaned at the next save
+            if k in self.settings:
+                self.settings[k] = color_value(self.settings[k]) or PREF_DEFAULTS[k]
         self.events = collections.deque(maxlen=EVENTS_KEEP)    # (time, text) for the diagnosis report (report.py)
         # the same events in a file, so a closed program or a failed update leaves them behind (eventlog.py, issue 23);
         # a failed write is noted in memory only
@@ -454,15 +476,16 @@ class Companion:
         key = self._meter_key()
         if key is None:
             return
-        if self.settings.get('link_paces_by') != report.app_version():
-            self.settings['link_paces'] = {}
-        paces = dict(self.settings.get('link_paces') or {})
-        paces[key] = idx
-        self.settings['link_paces'] = paces
-        self.settings['link_paces_by'] = report.app_version()
-        for old in ('link_rates', 'link_rates_by'):       # the reading rates of 1.2.36 / 1.2.37 (no longer used)
-            self.settings.pop(old, None)
-        save_settings(self.settings)
+        with self._prefs_lock:                             # change and store as one step
+            if self.settings.get('link_paces_by') != report.app_version():
+                self.settings['link_paces'] = {}
+            paces = dict(self.settings.get('link_paces') or {})
+            paces[key] = idx
+            self.settings['link_paces'] = paces
+            self.settings['link_paces_by'] = report.app_version()
+            for old in ('link_rates', 'link_rates_by'):   # the reading rates of 1.2.36 / 1.2.37 (no longer used)
+                self.settings.pop(old, None)
+            self._save_live()
 
     def _pace_change(self, idx, why):
         """Set the block pace index idx (clamped), tell the meter, save it for this meter."""
@@ -1040,8 +1063,9 @@ class Companion:
         self.update.update(state=state, fw=fw, bl=bl, checked=time.time(), latest=latest, check_error='; '.join(problems),
                            companion=newer)
         if not problems:
-            self.settings['release_checked_at'] = time.time()
-            save_settings(self.settings)
+            with self._prefs_lock:
+                self.settings['release_checked_at'] = time.time()
+                self._save_live()
 
     # ------------------------------------------------------------------ updates
     def _run_update(self, what):
@@ -1809,9 +1833,10 @@ class Companion:
         for k, v in (('interval', interval), ('change', change)):
             if v is not None:
                 mem[k] = v
-        if mem != self._log_mem():
-            self.settings['log_from_meter'] = mem
-            save_settings(self.settings)
+        with self._prefs_lock:                             # no reset or other change in between
+            if mem != self._log_mem():
+                self.settings['log_from_meter'] = mem
+                self._save_live()
 
     def _log_mem(self):
         """{'interval', 'change'}: the meter's values of the last settings read (None: never read), as a copy."""
@@ -1917,7 +1942,10 @@ class Companion:
 
     def card_download(self, name, dest):
         card.check_local_name(name)
-        folder = self._folder_arg(dest, os.path.join(self.folder, 'card'))
+        if isinstance(dest, str) and not dest.strip():
+            raise ValueError('the folder is empty: type a folder, or leave it out for the card folder')
+        # no folder given: the set card folder, else "card" in the recordings folder, as a sync uses
+        folder = self._folder_arg(dest, self.card_st['sync']['folder'] or os.path.join(self.folder, 'card'))
 
         def job(c, progress):
             size = next((f['size'] for f in self.card_st['files'] if f['name'] == name), None)
@@ -1951,15 +1979,35 @@ class Companion:
             return 'the card is formatted'
         return self._card_start('format', job, check)
 
-    def card_sync(self, folder):
+    def card_sync(self, folder, tag=None):
+        """Copy the card's new files to `folder` (None: the set card folder).  `tag`: a text the page made up for this
+        sync; it is listed in card.sync.tags once the sync ended well."""
+        if tag is not None and not (isinstance(tag, str) and 0 < len(tag) <= 64):
+            raise ValueError('tag: a text of 1 to 64 characters')
+        if isinstance(folder, str) and not folder.strip():
+            raise ValueError('the folder is empty: type a folder, or leave it out for the card folder')
+        given = folder is not None
         folder = self._folder_arg(folder, self.card_st['sync']['folder'] or os.path.join(self.folder, 'card'))
+        at_start = self._pref_changes['card_sync_folder']
 
         def job(c, progress):
             r = c.sync(folder, progress)
-            self.card_st['sync'] = {'folder': folder, 'last': time.strftime('%Y-%m-%d %H:%M:%S'), 'copied': r['copied']}
-            if self.settings.get('card_sync_folder') != folder:
-                self.settings['card_sync_folder'] = folder
-                save_settings(self.settings)
+            with self._prefs_lock:                         # no reset between storing and publishing the folder
+                # a folder given for this sync becomes the setting, unless the setting was changed or reset while the
+                # files were copied: then the newer choice stays; the file is written before the dictionary
+                newer = self._pref_changes['card_sync_folder'] != at_start
+                if given and not newer and self.settings.get('card_sync_folder') != folder:
+                    save_settings(dict(self.settings, card_sync_folder=folder))
+                    self.settings['card_sync_folder'] = folder
+                # 'folder' is the set folder (None: "card" in the recordings folder); it changes only with a given folder,
+                # an untouched sync leaves it as it is; 'to' is where this copy went, 'tags' the tags of
+                # all syncs with a given folder that ended well in this run: by its own tag a page knows that the folder
+                # it sent was taken, whatever other pages synced and however often the program was restarted (job
+                # numbers start again at 0); a failed sync never gets here
+                tags = self.card_st['sync'].get('tags', []) + ([tag] if given and tag else [])
+                keep = folder if given and not newer else self.card_st['sync']['folder']
+                self.card_st['sync'] = {'folder': keep, 'to': folder, 'last': time.strftime('%Y-%m-%d %H:%M:%S'),
+                                        'copied': r['copied'], 'tags': tags}
             return '%d copied, %d unchanged%s' % (r['copied'], r['unchanged'],
                                                   (', skipped: ' + ', '.join(r['skipped'])) if r['skipped'] else '')
         return self._card_start('sync', job)
@@ -1967,6 +2015,8 @@ class Companion:
     def sync_time(self, server):
         """Set the meter's clock from NTP: query, wait for the next whole second, send the frame for that second,
         wait for the meter's echo.  Returns a summary for the page."""
+        given = bool(server and server.strip())
+        at_start = self._pref_changes['ntp_server']
         server = (server or self.clock['server']).strip()
         if not server:
             raise ValueError('no NTP server given')
@@ -1983,12 +2033,17 @@ class Companion:
             time.sleep(0.02)
         if self._clock_echo != frame:
             raise RuntimeError('the meter did not confirm the time (no echo); try again')
-        if server != self.clock['server']:
-            self.settings['ntp_server'] = server
-            save_settings(self.settings)
         note = '' if self.fw_kind == 'fast' else ' (v2.05 firmware takes the time only once per Bluetooth session)'
-        self.clock = {'server': server, 'last': {'time': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(target)),
-                                                 'offset': offset, 'delay': delay, 'note': note}}
+        with self._prefs_lock:                             # compare, store and publish as one step: no reset between
+            # a server given for this sync becomes the setting, unless the setting changed (or was reset) during the
+            # sync; an automatic sync never writes its server back
+            newer = self._pref_changes['ntp_server'] != at_start
+            keep = self.clock['server'] if newer or not given else server
+            if given and not newer and server != self.clock['server']:
+                save_settings(dict(self.settings, ntp_server=server))
+                self.settings['ntp_server'] = server
+            self.clock = {'server': keep, 'last': {'time': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(target)),
+                                                     'offset': offset, 'delay': delay, 'note': note}}
         return {'ok': True, 'set_to': self.clock['last']['time'], 'server': server, 'offset': offset, 'note': note}
 
     RECORDINGS_MAX = 50              # newest files listed on the LOG view
@@ -2029,6 +2084,8 @@ class Companion:
             p['theme'] = PREF_DEFAULTS['theme']
         if p['digits'] not in DIGITS:
             p['digits'] = PREF_DEFAULTS['digits']
+        for k in READING_COLOR_KEYS:
+            p[k] = color_value(p[k]) or PREF_DEFAULTS[k]
         p['offline_window'] = p['offline_window'] is not False   # only an explicit false switches the window off
         p['log_trigger'] = self.log_rule()[0]
         p['log_interval'], p['log_change'] = self.log_values()
@@ -2045,8 +2102,28 @@ class Companion:
             raise ValueError('a folder is needed')
         return os.path.abspath(os.path.expanduser(v.strip()))
 
+    def _save_live(self):
+        """Store the settings in use, after any change of them that is under way."""
+        with self._prefs_lock:
+            save_settings(self.settings)
+
     def set_pref(self, key, value):
-        """Change one setting: checked, applied at once (diag_log from the next start), stored."""
+        """Change one setting: checked, stored, then applied (diag_log from the next start); a failed write applies
+        nothing."""
+        with self._prefs_lock:
+            return self._set_pref(key, value)
+
+    def _set_pref(self, key, value):
+        apply = None                                       # what changes in use, once the setting is stored
+        if key == 'reading_color':                         # a preset or Auto: both themes in one write (issue 57)
+            pair = value if isinstance(value, dict) else {}
+            got = {k: color_value(pair.get(k[len('reading_color_'):])) for k in READING_COLOR_KEYS}
+            if set(pair) != {'dark', 'light'} or None in got.values():
+                raise ValueError('reading_color: {"dark": auto or #rrggbb, "light": auto or #rrggbb}')
+            save_settings(dict(self.settings, **got))     # stored first: a failed write changes nothing in use
+            self.settings.update(got)
+            self._pref_changes.update(list(got))
+            return {'ok': True, 'prefs': self.prefs()}
         if key not in PREF_DEFAULTS:
             raise ValueError('unknown setting %r' % (key,))
         if key == 'recordings_folder':
@@ -2055,15 +2132,21 @@ class Companion:
             if self.session.snapshot()['recording']:
                 raise RuntimeError('a recording is running: stop it first')
             value = self._folder_value(value)
-            self.folder, self._rec_cache = value, None
+
+            def apply():
+                self.folder, self._rec_cache = value, None
         elif key == 'card_sync_folder':
             value = self._folder_value(value)
-            self.card_st['sync']['folder'] = value
+
+            def apply():
+                self.card_st['sync']['folder'] = value
         elif key == 'ntp_server':
             value = value.strip() if isinstance(value, str) else ''
             if not value or len(value) > 253 or any(ch.isspace() for ch in value):
                 raise ValueError('a time server name or address is needed')
-            self.clock['server'] = value
+
+            def apply():
+                self.clock['server'] = value
         elif key in ('clock_on_connect', 'diag_log', 'ext_diag', 'offline_window'):
             if not isinstance(value, bool):
                 raise ValueError('%s: true or false' % key)
@@ -2089,8 +2172,15 @@ class Companion:
         elif key == 'digits':
             if value not in DIGITS:
                 raise ValueError('digits: one of %s' % ', '.join(DIGITS))
+        elif key in READING_COLOR_KEYS:
+            value = color_value(value)
+            if value is None:
+                raise ValueError('%s: auto or #rrggbb' % key)
+        save_settings(dict(self.settings, **{key: value}))   # stored first: a failed write changes nothing in use
         self.settings[key] = value
-        save_settings(self.settings)
+        self._pref_changes[key] += 1                       # only a stored change: a sync started before it keeps off it
+        if apply:
+            apply()
         if key == 'ext_diag' and self.link.state == 'connected' and self.mode == 'firmware':
             threading.Thread(target=self._xdiag_apply, args=(value,), name='xdiag', daemon=True).start()
         if key == 'update_check' and self.link.state == 'connected' and self.mode != 'unknown':
@@ -2103,15 +2193,18 @@ class Companion:
         """Every setting of the program back to its default (the meter's own settings are not touched)."""
         if self.session.snapshot()['recording']:
             raise RuntimeError('a recording is running: stop it first')
-        for k in list(PREF_DEFAULTS) + ['derived', 'release_checked_at']:
-            self.settings.pop(k, None)
-        save_settings(self.settings)
-        if not self.folder_forced:
-            self.folder, self._rec_cache = self._pref_folder(), None
-        self.card_st['sync']['folder'] = None
-        self.clock['server'] = clock.DEFAULT_SERVER
-        self.derived = derived.Derived()
-        return {'ok': True, 'prefs': self.prefs()}
+        with self._prefs_lock:                             # stored first, then used, all under the lock
+            gone = [k for k in list(PREF_DEFAULTS) + ['derived', 'release_checked_at'] if k in self.settings]
+            save_settings({k: v for k, v in self.settings.items() if k not in gone})   # a failed write keeps all
+            for k in gone:                                 # only these keys: a kept one changed meanwhile stays
+                self.settings.pop(k, None)
+            self._pref_changes.update(list(PREF_DEFAULTS))     # a stored reset: a sync started before it keeps off it
+            if not self.folder_forced:
+                self.folder, self._rec_cache = self._pref_folder(), None
+            self.card_st['sync']['folder'] = None
+            self.clock['server'] = clock.DEFAULT_SERVER
+            self.derived = derived.Derived()
+            return {'ok': True, 'prefs': self.prefs()}
 
     def state(self, since=None):
         L = self.link
@@ -2249,7 +2342,7 @@ class Companion:
         if 'card_format' in c:
             return self.card_format(self._arg(c, 'card_format', 'confirm'))
         if 'card_sync' in c:
-            return self.card_sync(self._arg(c, 'card_sync', 'folder'))
+            return self.card_sync(self._arg(c, 'card_sync', 'folder'), self._arg(c, 'card_sync', 'tag'))
         if 'settings_get' in c:
             return self.settings_get()
         if 'settings_put' in c:
@@ -2268,9 +2361,10 @@ class Companion:
         if 'set_derived' in c:
             opts = c['set_derived'] if isinstance(c['set_derived'], dict) else \
                 {k: c[k] for k in ('loop_range', 'pt_type', 'limit') if k in c}
-            self.derived.set_options(opts)
-            self.settings['derived'] = self.derived.options()
-            save_settings(self.settings)
+            with self._prefs_lock:                         # no reset between the options and their storing
+                new = self.derived.checked_options(opts)
+                save_settings(dict(self.settings, derived=new))   # stored first: readings that arrive meanwhile, and
+                self.settings['derived'] = self.derived.use_options(new)   # a failed write, still see the old ones
             return {'ok': True, 'derived': self.derived.snapshot()}
         raise ValueError('unknown command')
 

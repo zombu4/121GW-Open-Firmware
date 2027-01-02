@@ -137,6 +137,16 @@ class Derived:
 
     def set_options(self, d):
         """Apply the keys given in `d` (loop_range, pt_type, limit); ValueError on a bad value; returns options()."""
+        return self.use_options(self.checked_options(d))
+
+    def use_options(self, new):
+        """Put options that checked_options() returned in use; returns options()."""
+        with self._lock:
+            self.opt = dict(new)
+            return dict(new)
+
+    def checked_options(self, d):
+        """The options with the keys of `d` changed, not in use yet; ValueError on a bad value."""
         if not isinstance(d, dict):
             raise ValueError('derived options must be an object')
         with self._lock:
@@ -152,8 +162,7 @@ class Derived:
             if 'limit' in d:
                 cur = self.last['unit'] if self.last else None
                 new['limit'] = _clean_limit(d['limit'], cur)
-            self.opt = new
-            return dict(new)
+            return new
 
     # ------------------------------------------------------------------ readings
     def feed(self, r):
