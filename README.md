@@ -24,7 +24,7 @@ A program for Windows, macOS and Linux that connects to the meter over Bluetooth
 
 The reading can be drawn three ways (setting Reading: companion 1.3.17 under Settings > Appearance, iPhone app 1.3.10 and Android app 1.2.12 under Settings > Colours): as the meter's LCD (the default), in a plain font with even spacing, or in that font with a slashed zero.
 
-The reading's colour is a setting too (Reading colour: companion 1.3.19 under Settings > Appearance, iPhone app 1.3.11 and Android app 1.2.13 under Settings > Reading colour): Auto (the default: yellow on the dark panel, near-black on the light one), ten colours, or an own colour from a colour picker. The dark and the light theme each keep their own colour, and the setting warns when an own colour has little contrast against the panel.
+The reading's colour is a setting too (Reading colour: companion 1.3.19 under Settings > Appearance, iPhone app 1.3.11 and Android app 1.2.13 under Settings > Reading colour): Auto (the default: yellow on the dark panel, near-black on the light one), ten colours, or an own colour from a colour picker. An own colour is kept for its theme only; Auto and the ten colours set the dark and the light theme at once. The setting warns when an own colour has little contrast against the panel. The companion colours the whole panel, the phone apps the main reading and the bargraph.
 
 <p align="center"><img src="https://github.com/zombu4/121GW-Open-Firmware/raw/companion/docs/companion_reading_colour.png" alt="The reading 12.082 V in Auto, Blue and Green, on the dark panel above and the light panel below" width="760"></p>
 
